@@ -116,6 +116,7 @@ func init() {
 	// The environment file: VSP_ENV_FILE whole, else ./.env restricted to
 	// keys that cannot redirect, re-credential or run anything (dotenv.go).
 	loadEnvFile()
+	adt.SetHelperEnviron(func() []string { return append([]string(nil), startupEnviron...) })
 
 	// Service URL
 	rootCmd.Flags().StringVar(&cfg.BaseURL, "url", "", "SAP system URL (e.g., https://host:44300)")
