@@ -158,6 +158,9 @@ func (c *Client) EditSource(ctx context.Context, objectURL, oldString, newString
 //	  "METHOD foo.\n  rv_result = 42.\n  ENDMETHOD.",
 //	  &EditSourceOptions{Method: "FOO"})
 func (c *Client) EditSourceWithOptions(ctx context.Context, objectURL, oldString, newString string, opts *EditSourceOptions) (*EditSourceResult, error) {
+	// Reads in a write workflow go to SAP: a cached body must never be
+	// the base of what is written back.
+	ctx = WithFreshReads(ctx)
 	// Default options
 	if opts == nil {
 		opts = &EditSourceOptions{SyntaxCheck: true}

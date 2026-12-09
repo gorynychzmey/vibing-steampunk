@@ -13,12 +13,14 @@ import (
 // cache, and returns the response as it came. It is the door for a resource
 // this package has no method for yet: exploration, and the odd one-off.
 func (c *Client) RawRequest(ctx context.Context, method, path string, query url.Values, accept, contentType string, body []byte, stateful bool) (*Response, error) {
-	// A request that may write names a path, not an object: it is sent only
-	// where no restriction could apply to it (SafetyConfig.CheckRawWrite).
-	if err := c.config.Safety.CheckRawWrite(method, path); err != nil {
+	// First by what the request reaches (debugger, test runs, locks,
+	// activation), then: a request that may write names a path, not an
+	// object, so it is sent only where no restriction could apply to it
+	// (SafetyConfig.CheckRawWrite).
+	if err := c.checkRawRequest(method, path, query); err != nil {
 		return nil, err
 	}
-	if err := c.checkRawRequest(method, path, query); err != nil {
+	if err := c.config.Safety.CheckRawWrite(method, path); err != nil {
 		return nil, err
 	}
 	return c.transport.Request(ctx, path, &RequestOptions{

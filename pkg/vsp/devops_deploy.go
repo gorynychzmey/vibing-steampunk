@@ -4,9 +4,12 @@ import (
 	"context"
 	"fmt"
 	"os"
+	"path/filepath"
 	"strings"
 
 	"github.com/spf13/cobra"
+
+	"github.com/oisee/vibing-steampunk/pkg/adt"
 )
 
 // --- deploy command ---
@@ -24,6 +27,16 @@ Examples:
   vsp deploy zreport.prog.abap '$TMP' --transport A4HK900001`,
 	Args: cobra.ExactArgs(2),
 	RunE: runDeploy,
+}
+
+// deployLocalFile deploys the file the operator named. The file's own
+// directory is the base it is confined to: the operator chose that directory,
+// but a symbolic link in it that leads elsewhere is still refused, as are
+// non-source files (see adt.ResolveLocalSourceFile).
+func deployLocalFile(ctx context.Context, client *adt.Client, filePath, packageName, transport string) (*adt.DeployResult, error) {
+	return client.DeployFromFileWithOptions(ctx, filepath.Base(filePath), packageName, transport, &adt.DeployFromFileOptions{
+		BaseDir: filepath.Dir(filePath),
+	})
 }
 
 func runDeploy(cmd *cobra.Command, args []string) error {
@@ -47,7 +60,7 @@ func runDeploy(cmd *cobra.Command, args []string) error {
 	}
 	ctx, cancel := withWriteBudget(context.Background(), budget)
 	defer cancel()
-	result, err := client.DeployFromFile(ctx, filePath, packageName, transport)
+	result, err := deployLocalFile(ctx, client, filePath, packageName, transport)
 	if err != nil {
 		return fmt.Errorf("deploy failed: %w", err)
 	}

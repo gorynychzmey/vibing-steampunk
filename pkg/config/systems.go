@@ -31,7 +31,7 @@ type SystemConfig struct {
 
 	// Optional analysis cache (opt-in)
 	Cache     bool   `json:"cache,omitempty"`      // Enable SQLite analysis cache
-	CachePath string `json:"cache_path,omitempty"` // Custom cache path (default: .vsp-cache/<system>.db)
+	CachePath string `json:"cache_path,omitempty"` // Custom cache path (default: <user cache dir>/vsp/responses/<system>.db)
 
 	// Cookie authentication (alternative to user/password)
 	CookieFile   string `json:"cookie_file,omitempty"`   // Path to Netscape-format cookie file
@@ -321,9 +321,10 @@ func (c *SystemsConfig) GetSystem(name string) (*SystemConfig, error) {
 			sys.Cache = true
 		}
 	}
-	if sys.Cache && sys.CachePath == "" {
-		sys.CachePath = fmt.Sprintf(".vsp-cache/%s.db", strings.ToLower(name))
-	}
+	// An empty CachePath with Cache on means the per-user cache directory
+	// (cache.DefaultResponseStorePath), resolved where the store is opened.
+	// It used to default to .vsp-cache/<system>.db under the working
+	// directory, which put session data into whatever repository vsp ran in.
 
 	// Apply defaults
 	if sys.Client == "" {

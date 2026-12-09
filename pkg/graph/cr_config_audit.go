@@ -1,6 +1,7 @@
 package graph
 
 import (
+	"fmt"
 	"sort"
 	"strings"
 )
@@ -168,6 +169,37 @@ type CRConfigAuditReport struct {
 	ValueCovered  []ValueLevelFinding `json:"value_covered,omitempty"`
 
 	Summary CRConfigAuditSummary `json:"summary"`
+
+	// DataSource says where the inputs came from. A report whose values
+	// were all queried from the system in this run is evidence; one that
+	// used the local cache is exploration and says so.
+	DataSource *AuditDataSource `json:"data_source,omitempty"`
+}
+
+// AuditDataSource is the origin of a report's inputs.
+type AuditDataSource struct {
+	// Live is true when no value came from the local cache.
+	Live bool `json:"live"`
+	// CacheEnabled is true when the run was allowed to use the cache.
+	CacheEnabled bool `json:"cache_enabled"`
+	// CacheHits counts the lookups answered from the cache.
+	CacheHits int `json:"cache_hits"`
+	// CachePath is the store that was used, when one was.
+	CachePath string `json:"cache_path,omitempty"`
+}
+
+// Describe is the one-line statement every report format prints.
+func (d *AuditDataSource) Describe() string {
+	switch {
+	case d == nil:
+		return "data source: unknown"
+	case d.Live && !d.CacheEnabled:
+		return "data source: queried live from the system in this run (no cache)"
+	case d.Live:
+		return "data source: queried live from the system in this run (cache enabled, no cached value used)"
+	default:
+		return fmt.Sprintf("data source: %d value(s) from the local cache %s; EXPLORATORY, NOT EVIDENCE: rerun without --use-cache/--cache for an evidential report", d.CacheHits, d.CachePath)
+	}
 }
 
 // CRConfigAuditSummary provides top-line numbers for the report.

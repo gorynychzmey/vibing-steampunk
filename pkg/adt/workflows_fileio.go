@@ -2,8 +2,8 @@ package adt
 
 import (
 	"context"
+	"errors"
 	"fmt"
-	"os"
 	"path/filepath"
 	"strings"
 )
@@ -26,6 +26,9 @@ type RenameObjectResult struct {
 //
 // This is a destructive operation - use with caution!
 func (c *Client) RenameObject(ctx context.Context, objType CreatableObjectType, oldName, newName, packageName, transport string) (*RenameObjectResult, error) {
+	// Reads in a write workflow go to SAP: a cached body must never be
+	// the base of what is written back.
+	ctx = WithFreshReads(ctx)
 	result := &RenameObjectResult{
 		OldName:    oldName,
 		NewName:    newName,
@@ -281,12 +284,41 @@ func ExportFilePath(objType CreatableObjectType, objectName, parentName, outputP
 	return filepath.Join(outputPath, fileName), nil
 }
 
-// SaveToFile saves an ABAP object's source code to a local file.
-//
-// Workflow: GetSource → WriteFile
-//
-// The file extension is automatically determined based on object type.
+// SaveToFileOptions says where SaveToFile may write.
+type SaveToFileOptions struct {
+	// BaseDir confines the output path: the file and any directory created
+	// for it must lie inside it, symbolic links included. Empty means the
+	// working directory.
+	BaseDir string
+	// Overwrite replaces an existing regular file. Without it an existing
+	// file is refused. A symbolic link is never written through.
+	Overwrite bool
+}
+
+func (o *SaveToFileOptions) orDefault() SaveToFileOptions {
+	if o == nil {
+		return SaveToFileOptions{}
+	}
+	return *o
+}
+
+// SaveToFile saves an ABAP object's source code to a local file inside the
+// working directory, refusing to replace an existing file. See
+// SaveToFileWithOptions.
 func (c *Client) SaveToFile(ctx context.Context, objType CreatableObjectType, objectName, parentName, outputPath string) (*SaveToFileResult, error) {
+	return c.SaveToFileWithOptions(ctx, objType, objectName, parentName, outputPath, nil)
+}
+
+// SaveToFileWithOptions saves an ABAP object's source code to a local file.
+//
+// Workflow: CheckPath → GetSource → WriteFile
+//
+// The file extension is automatically determined based on object type. The
+// path is checked before SAP is asked for anything: it must stay inside
+// opts.BaseDir (no "..", no hidden components, no symlink leading out), and
+// an existing file is replaced only with opts.Overwrite.
+func (c *Client) SaveToFileWithOptions(ctx context.Context, objType CreatableObjectType, objectName, parentName, outputPath string, opts *SaveToFileOptions) (*SaveToFileResult, error) {
+	o := opts.orDefault()
 	result := &SaveToFileResult{
 		ObjectName: objectName,
 		ObjectType: string(objType),
@@ -295,6 +327,9 @@ func (c *Client) SaveToFile(ctx context.Context, objType CreatableObjectType, ob
 	// 1-2. Build the file path; ExportFilePath says how each type is named.
 	filePath, err := ExportFilePath(objType, objectName, parentName, outputPath)
 	if err != nil {
+		return nil, err
+	}
+	if err := checkLocalWritePath(o.BaseDir, filePath, o.Overwrite); err != nil {
 		return nil, err
 	}
 	result.FilePath = filePath
@@ -322,17 +357,16 @@ func (c *Client) SaveToFile(ctx context.Context, objType CreatableObjectType, ob
 	// directory has said where they want the file; refusing because that
 	// directory does not exist yet turns a one-line call into two, and the error
 	// arrives as a write failure on the object rather than as "make the folder".
-	if dir := filepath.Dir(result.FilePath); dir != "" && dir != "." {
-		if mkErr := os.MkdirAll(dir, 0755); mkErr != nil {
-			return nil, fmt.Errorf("creating output directory %s: %w", dir, mkErr)
-		}
-	}
-
-	err = os.WriteFile(result.FilePath, []byte(source), 0644)
+	// Only directories inside the base are created (writeLocalSource).
+	written, err := writeLocalSource(o.BaseDir, result.FilePath, []byte(source), o.Overwrite)
 	if err != nil {
+		if errors.Is(err, ErrLocalPathRefused) {
+			return nil, err
+		}
 		result.Message = fmt.Sprintf("Failed to write file: %v", err)
 		return result, nil
 	}
+	result.FilePath = written
 
 	result.Success = true
 	result.Message = fmt.Sprintf("Saved %s %s to %s (%d lines)", objType, objectName, result.FilePath, result.LineCount)
@@ -349,7 +383,17 @@ func (c *Client) SaveToFile(ctx context.Context, objType CreatableObjectType, ob
 //   - implementations → .clas.locals_imp.abap
 //   - macros       → .clas.macros.abap
 //   - main         → .clas.abap
+//
+// The path rules are SaveToFileWithOptions's, with the working directory as
+// the base and no overwrite; see SaveClassIncludeToFileWithOptions.
 func (c *Client) SaveClassIncludeToFile(ctx context.Context, className string, includeType ClassIncludeType, outputPath string) (*SaveToFileResult, error) {
+	return c.SaveClassIncludeToFileWithOptions(ctx, className, includeType, outputPath, nil)
+}
+
+// SaveClassIncludeToFileWithOptions is SaveClassIncludeToFile with the base
+// directory and overwrite policy of SaveToFileOptions.
+func (c *Client) SaveClassIncludeToFileWithOptions(ctx context.Context, className string, includeType ClassIncludeType, outputPath string, opts *SaveToFileOptions) (*SaveToFileResult, error) {
+	o := opts.orDefault()
 	result := &SaveToFileResult{
 		ObjectName: className,
 		ObjectType: fmt.Sprintf("CLAS.%s", includeType),
@@ -385,6 +429,9 @@ func (c *Client) SaveClassIncludeToFile(ctx context.Context, className string, i
 	} else {
 		result.FilePath = outputPath
 	}
+	if err := checkLocalWritePath(o.BaseDir, result.FilePath, o.Overwrite); err != nil {
+		return nil, err
+	}
 
 	// 3. Get class include source
 	source, err := c.GetClassInclude(ctx, className, includeType)
@@ -400,17 +447,16 @@ func (c *Client) SaveClassIncludeToFile(ctx context.Context, className string, i
 	// directory has said where they want the file; refusing because that
 	// directory does not exist yet turns a one-line call into two, and the error
 	// arrives as a write failure on the object rather than as "make the folder".
-	if dir := filepath.Dir(result.FilePath); dir != "" && dir != "." {
-		if mkErr := os.MkdirAll(dir, 0755); mkErr != nil {
-			return nil, fmt.Errorf("creating output directory %s: %w", dir, mkErr)
-		}
-	}
-
-	err = os.WriteFile(result.FilePath, []byte(source), 0644)
+	// Only directories inside the base are created (writeLocalSource).
+	written, err := writeLocalSource(o.BaseDir, result.FilePath, []byte(source), o.Overwrite)
 	if err != nil {
+		if errors.Is(err, ErrLocalPathRefused) {
+			return nil, err
+		}
 		result.Message = fmt.Sprintf("Failed to write file: %v", err)
 		return result, nil
 	}
+	result.FilePath = written
 
 	result.Success = true
 	result.Message = fmt.Sprintf("Saved %s %s.%s to %s (%d lines)", "CLAS", className, includeType, result.FilePath, result.LineCount)

@@ -4,7 +4,6 @@ import (
 	"context"
 	"fmt"
 	"net/url"
-	"os"
 	"strings"
 )
 
@@ -34,6 +33,17 @@ type DeployResult struct {
 // for an existing object deployment.
 type DeployFromFileOptions struct {
 	ExpectedSourceHash string
+	// BaseDir confines the file path: it must resolve, symbolic links
+	// included, to a regular ABAP source file inside this directory (see
+	// ResolveLocalSourceFile). Empty means the working directory.
+	BaseDir string
+}
+
+func (o *DeployFromFileOptions) baseDir() string {
+	if o == nil {
+		return ""
+	}
+	return o.BaseDir
 }
 
 // CreateFromFile creates a new ABAP object from a file and activates it.
@@ -46,8 +56,25 @@ type DeployFromFileOptions struct {
 // Example:
 //
 //	result, err := client.CreateFromFile(ctx, "/path/to/zcl_test.clas.abap", "$TMP", "")
+//
+// filePath is confined to the working directory (see ResolveLocalSourceFile).
 func (c *Client) CreateFromFile(ctx context.Context, filePath, packageName, transport string) (result *DeployResult, err error) {
-	// Safety check
+	// Safety check, before the local file is even opened.
+	if err := c.checkSafety(OpCreate, "CreateFromFile"); err != nil {
+		return nil, err
+	}
+	resolved, err := ResolveLocalSourceFile("", filePath)
+	if err != nil {
+		return nil, err
+	}
+	return c.createFromFile(ctx, resolved, packageName, transport)
+}
+
+// createFromFile is CreateFromFile on a path ResolveLocalSourceFile accepted.
+func (c *Client) createFromFile(ctx context.Context, filePath, packageName, transport string) (result *DeployResult, err error) {
+	// Reads in a write workflow go to SAP: a cached body must never be
+	// the base of what is written back.
+	ctx = WithFreshReads(ctx)
 	if err := c.checkSafety(OpCreate, "CreateFromFile"); err != nil {
 		return nil, err
 	}
@@ -59,7 +86,7 @@ func (c *Client) CreateFromFile(ctx context.Context, filePath, packageName, tran
 	}
 
 	// 2. Read source code
-	sourceBytes, err := os.ReadFile(filePath)
+	sourceBytes, err := readLocalSource(filePath)
 	if err != nil {
 		return nil, fmt.Errorf("reading file: %w", err)
 	}
@@ -261,7 +288,26 @@ func (c *Client) UpdateFromFile(ctx context.Context, filePath, transport string)
 
 // UpdateFromFileWithOptions is UpdateFromFile with an optional source version
 // precondition. Its check happens after the object lock is acquired.
+//
+// filePath is confined to opts.BaseDir, the working directory by default (see
+// ResolveLocalSourceFile).
 func (c *Client) UpdateFromFileWithOptions(ctx context.Context, filePath, transport string, opts *DeployFromFileOptions) (result *DeployResult, err error) {
+	if err := c.checkSafety(OpUpdate, "UpdateFromFile"); err != nil {
+		return nil, err
+	}
+	resolved, err := ResolveLocalSourceFile(opts.baseDir(), filePath)
+	if err != nil {
+		return nil, err
+	}
+	return c.updateFromFile(ctx, resolved, transport, opts)
+}
+
+// updateFromFile is UpdateFromFileWithOptions on a path ResolveLocalSourceFile
+// accepted.
+func (c *Client) updateFromFile(ctx context.Context, filePath, transport string, opts *DeployFromFileOptions) (result *DeployResult, err error) {
+	// Reads in a write workflow go to SAP: a cached body must never be
+	// the base of what is written back.
+	ctx = WithFreshReads(ctx)
 	if opts != nil {
 		ctx = withExpectedSourceHash(ctx, opts.ExpectedSourceHash)
 	}
@@ -282,7 +328,7 @@ func (c *Client) UpdateFromFileWithOptions(ctx context.Context, filePath, transp
 		info.ClassIncludeType != ClassIncludeMain
 
 	// 2. Read source code
-	sourceBytes, err := os.ReadFile(filePath)
+	sourceBytes, err := readLocalSource(filePath)
 	if err != nil {
 		return nil, fmt.Errorf("reading file: %w", err)
 	}
@@ -554,7 +600,24 @@ func (c *Client) DeployFromFile(ctx context.Context, filePath, packageName, tran
 
 // DeployFromFileWithOptions preserves DeployFromFile's create-or-update
 // behaviour while allowing an existing-object update to be version guarded.
+//
+// filePath is confined to opts.BaseDir, the working directory by default: it
+// must resolve to a regular ABAP source file inside it (see
+// ResolveLocalSourceFile). The check runs before anything is read or sent.
 func (c *Client) DeployFromFileWithOptions(ctx context.Context, filePath, packageName, transport string, opts *DeployFromFileOptions) (*DeployResult, error) {
+	// A deployment creates or updates: on a system that allows neither, the
+	// local file is not even opened.
+	if c.config != nil {
+		if errC, errU := c.checkSafety(OpCreate, "DeployFromFile"), c.checkSafety(OpUpdate, "DeployFromFile"); errC != nil && errU != nil {
+			return nil, errU
+		}
+	}
+	resolved, err := ResolveLocalSourceFile(opts.baseDir(), filePath)
+	if err != nil {
+		return nil, err
+	}
+	filePath = resolved
+
 	// 1. Parse file
 	info, err := ParseABAPFile(filePath)
 	if err != nil {
@@ -606,7 +669,7 @@ func (c *Client) DeployFromFileWithOptions(ctx context.Context, filePath, packag
 			if opts != nil && opts.ExpectedSourceHash != "" {
 				return nil, fmt.Errorf("expected_source_hash is only valid when updating an existing object")
 			}
-			return c.CreateFromFile(ctx, filePath, packageName, transport)
+			return c.createFromFile(ctx, filePath, packageName, transport)
 		}
 		// Authentication, network and server failures are inconclusive. Do not
 		// turn them into an update attempt; fail closed before locking or writing.
@@ -614,7 +677,7 @@ func (c *Client) DeployFromFileWithOptions(ctx context.Context, filePath, packag
 	}
 
 	// Object exists - update it (handles both regular objects and class includes)
-	return c.UpdateFromFileWithOptions(ctx, filePath, transport, opts)
+	return c.updateFromFile(ctx, filePath, transport, opts)
 }
 
 // buildObjectURL constructs the ADT URL for an object type and name

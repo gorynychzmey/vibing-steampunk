@@ -2,12 +2,16 @@ package vsp
 
 import (
 	"context"
+	"crypto/rand"
+	"crypto/subtle"
 	"embed"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"net"
 	"net/http"
 	"os"
+	"regexp"
 	"strconv"
 	"strings"
 	"sync"
@@ -52,7 +56,14 @@ module, which is resolved to its function group's include for you.
 Set the line, press Set breakpoint, then Run — for a function module the page
 calls it over a second RFC connection, so the breakpoint fires in a session it
 started itself. Standard SAP code needs "system code" switched on; SAP accepts
-a breakpoint there and silently never stops without it.`,
+a breakpoint there and silently never stops without it.
+
+The UI prints a URL with a fresh token (http://127.0.0.1:PORT/#token=...);
+open that exact URL. Its API answers only the page's own origin with that
+token, so other pages in the same browser cannot drive the session. The
+system's safety settings apply to every button: on a read-only system
+breakpoints, system code, stepping and Run are refused, and with
+allowed_packages a breakpoint or Run outside them is refused.`,
 	RunE: runDebugUI,
 }
 
@@ -84,12 +95,16 @@ type debugUIServer struct {
 	target string
 	line   int
 	sysDbg bool
-	// readOnly is the system's read_only / SAP_READ_ONLY: Run calls the
-	// target, and is refused when it is set.
-	readOnly bool
-	// safety is the system's whole restriction set, which Run passes as a
-	// workflow operation.
+	// safety is the system's declared safety (read_only / SAP_READ_ONLY,
+	// allowed_packages, ...). Every endpoint is checked against it: reading
+	// state, source and listening are reads; breakpoints, system debugging,
+	// stepping and Run change or execute something and are workflow
+	// operations, refused on a read-only system.
 	safety adt.SafetyConfig
+	// packageOf resolves the package of a breakpoint or Run target, for the
+	// package allowlist. With an allowlist and no answer, the action is
+	// refused.
+	packageOf func(ctx context.Context, object string) (string, error)
 
 	attached bool
 	debuggee *saprfc.ADTDebuggee
@@ -119,8 +134,10 @@ func runDebugUI(cmd *cobra.Command, args []string) error {
 	if err := cliDebugGate(params, "DebugUI"); err != nil {
 		return err
 	}
-	readOnly := cliReadOnly(params)
-	safety := params.Restrictions.Safety()
+	safety, _ := cliSafetyConfig(params)
+	if cliReadOnly(params) {
+		safety.ReadOnly = true
+	}
 
 	return withRFCDestTimeout(cmd, time.Duration(debugUITimeout)*time.Second, func(ctx context.Context, c *rfc.Client, dest saprfc.Params) error {
 		user := debugUIUser
@@ -133,18 +150,10 @@ func runDebugUI(cmd *cobra.Command, args []string) error {
 		}
 		defer func() { _ = dbg.Close(ctx) }()
 
-		srv := &debugUIServer{dbg: dbg, dest: dest, user: user, target: target, line: 1, readOnly: readOnly, safety: safety}
-
-		mux := http.NewServeMux()
-		mux.HandleFunc("/", srv.handleIndex)
-		mux.HandleFunc("/api/state", srv.handleState)
-		mux.HandleFunc("/api/bp", srv.handleBreakpoint)
-		mux.HandleFunc("/api/sys", srv.handleSystemDebugging)
-		mux.HandleFunc("/api/listen", srv.handleListen)
-		mux.HandleFunc("/api/run", srv.handleRun)
-		mux.HandleFunc("/api/step", srv.handleStep)
-		mux.HandleFunc("/api/source", srv.handleSource)
-		mux.HandleFunc("/api/detach", srv.handleDetach)
+		srv := &debugUIServer{dbg: dbg, dest: dest, user: user, target: target, line: 1, safety: safety}
+		srv.packageOf = func(ctx context.Context, object string) (string, error) {
+			return rfcObjectPackage(ctx, dest, object)
+		}
 
 		addr := net.JoinHostPort("127.0.0.1", strconv.Itoa(debugUIPort))
 		lc := &net.ListenConfig{}
@@ -152,12 +161,212 @@ func runDebugUI(cmd *cobra.Command, args []string) error {
 		if err != nil {
 			return fmt.Errorf("binding %s: %w", addr, err)
 		}
-		fmt.Fprintf(os.Stderr, "debugger UI on http://%s (user %s)\n", addr, user)
+		port := debugUIPort
+		if tcp, ok := ln.Addr().(*net.TCPAddr); ok {
+			port = tcp.Port // the real one when --http-port 0 asked for any
+		}
+		guard, err := newDebugUIGuard(port)
+		if err != nil {
+			ln.Close()
+			return err
+		}
+		// The token reaches the operator through this terminal only. The
+		// page takes it from the URL fragment, which the browser never sends
+		// to a server, and sends it back in a header on every API call.
+		fmt.Fprintf(os.Stderr, "debugger UI running on http://127.0.0.1:%d/#token=%s (user %s)\n", port, guard.token, user)
+		fmt.Fprintf(os.Stderr, "open that exact URL; the token changes on every start. Ctrl-C stops the UI.\n")
 		if target != "" {
 			fmt.Fprintf(os.Stderr, "target: %s\n", target)
 		}
-		return (&http.Server{Handler: mux, ReadHeaderTimeout: 10 * time.Second}).Serve(ln)
+		httpSrv := &http.Server{Handler: newDebugUIHandler(srv, guard), ReadHeaderTimeout: 10 * time.Second}
+		go func() {
+			<-ctx.Done()
+			_ = httpSrv.Close()
+		}()
+		return httpSrv.Serve(ln)
 	})
+}
+
+// debugUIGuard is what stands between the loopback port and the debug
+// session: a loopback port is reachable from every page the operator's
+// browser loads, so binding to 127.0.0.1 is not access control.
+//
+//   - Host must name the bound loopback address or localhost with the bound
+//     port, so a name an attacker rebinds to 127.0.0.1 is not same-origin.
+//   - Every /api/ call must be a POST carrying the per-start token in
+//     X-VSP-Token and an Origin equal to the UI's own. A custom header
+//     cannot be sent cross-origin without a preflight, which the UI never
+//     answers; a missing Origin is refused too.
+//   - Parameters are read from the request body only, never the query, so
+//     a link or an image cannot carry them.
+type debugUIGuard struct {
+	token   string
+	hosts   map[string]bool
+	origins map[string]bool
+}
+
+const debugUITokenHeader = "X-VSP-Token"
+
+func newDebugUIGuard(port int) (*debugUIGuard, error) {
+	raw := make([]byte, 32)
+	if _, err := rand.Read(raw); err != nil {
+		return nil, fmt.Errorf("generating the UI token: %w", err)
+	}
+	g := &debugUIGuard{token: hex.EncodeToString(raw), hosts: map[string]bool{}, origins: map[string]bool{}}
+	for _, h := range []string{"127.0.0.1", "localhost"} {
+		hp := net.JoinHostPort(h, strconv.Itoa(port))
+		g.hosts[hp] = true
+		g.origins["http://"+hp] = true
+	}
+	return g, nil
+}
+
+func (g *debugUIGuard) wrap(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if !g.hosts[strings.ToLower(r.Host)] {
+			http.Error(w, "unexpected Host", http.StatusMisdirectedRequest)
+			return
+		}
+		w.Header().Set("X-Content-Type-Options", "nosniff")
+		w.Header().Set("X-Frame-Options", "DENY")
+		w.Header().Set("Referrer-Policy", "no-referrer")
+		w.Header().Set("Cache-Control", "no-store")
+		if !strings.HasPrefix(r.URL.Path, "/api/") {
+			if r.Method != http.MethodGet && r.Method != http.MethodHead {
+				http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+				return
+			}
+			next.ServeHTTP(w, r)
+			return
+		}
+		if r.Method != http.MethodPost {
+			w.Header().Set("Allow", http.MethodPost)
+			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+			return
+		}
+		if site := r.Header.Get("Sec-Fetch-Site"); site != "" && site != "same-origin" {
+			http.Error(w, "cross-site request refused", http.StatusForbidden)
+			return
+		}
+		if !g.origins[strings.ToLower(r.Header.Get("Origin"))] {
+			http.Error(w, "missing or foreign Origin", http.StatusForbidden)
+			return
+		}
+		if subtle.ConstantTimeCompare([]byte(r.Header.Get(debugUITokenHeader)), []byte(g.token)) != 1 {
+			http.Error(w, "missing or wrong token: open the URL vsp debug ui printed", http.StatusUnauthorized)
+			return
+		}
+		r.Body = http.MaxBytesReader(w, r.Body, 64<<10)
+		if err := r.ParseForm(); err != nil {
+			http.Error(w, "unreadable form body", http.StatusBadRequest)
+			return
+		}
+		next.ServeHTTP(w, r)
+	})
+}
+
+// newDebugUIHandler is the UI's whole HTTP surface, behind the guard.
+func newDebugUIHandler(srv *debugUIServer, guard *debugUIGuard) http.Handler {
+	mux := http.NewServeMux()
+	mux.HandleFunc("/", srv.handleIndex)
+	mux.HandleFunc("/api/state", srv.handleState)
+	mux.HandleFunc("/api/bp", srv.handleBreakpoint)
+	mux.HandleFunc("/api/sys", srv.handleSystemDebugging)
+	mux.HandleFunc("/api/listen", srv.handleListen)
+	mux.HandleFunc("/api/run", srv.handleRun)
+	mux.HandleFunc("/api/step", srv.handleStep)
+	mux.HandleFunc("/api/source", srv.handleSource)
+	mux.HandleFunc("/api/detach", srv.handleDetach)
+	return guard.wrap(mux)
+}
+
+// form reads a parameter from the request body only. The query string is
+// ignored, so a navigation or an <img> cannot carry an action's arguments.
+func form(r *http.Request, name string) string {
+	if r.PostForm == nil {
+		_ = r.ParseForm()
+	}
+	return r.PostForm.Get(name)
+}
+
+// debugUIObjectName is what a breakpoint or Run target may look like.
+var debugUIObjectName = regexp.MustCompile(`^[A-Z0-9_/=]{1,120}$`)
+
+// gate applies the system's safety to one endpoint, and the package
+// allowlist to its target object when it names one.
+func (s *debugUIServer) gate(ctx context.Context, op adt.OperationType, name, object string) error {
+	if err := s.safety.CheckOperation(op, name); err != nil {
+		return err
+	}
+	if object == "" || len(s.safety.AllowedPackages) == 0 {
+		return nil
+	}
+	if s.packageOf == nil {
+		return fmt.Errorf("operation '%s' refused: the package allowlist is set and the package of %s cannot be resolved", name, object)
+	}
+	pkg, err := s.packageOf(ctx, object)
+	if err != nil {
+		return fmt.Errorf("operation '%s' refused: the package allowlist is set and the package of %s is unknown: %v", name, object, err)
+	}
+	return s.safety.CheckPackage(pkg)
+}
+
+// rfcObjectPackage looks up the package of a program, function module or
+// class include on a connection of its own (the debug session's is pinned).
+// The connection goes through the identity pin like every other.
+func rfcObjectPackage(ctx context.Context, dest saprfc.Params, object string) (string, error) {
+	object = strings.ToUpper(strings.TrimSpace(object))
+	if !debugUIObjectName.MatchString(object) {
+		return "", fmt.Errorf("not an object name: %q", object)
+	}
+	c, err := saprfc.OpenWithTimeout(ctx, dest, 60*time.Second)
+	if err != nil {
+		return "", err
+	}
+	defer c.Close(ctx)
+	tadir := func(kind, name string) (string, bool) {
+		rows, err := saprfc.ReadTable(ctx, c, "TADIR", fmt.Sprintf("PGMID = 'R3TR' AND OBJECT = '%s' AND OBJ_NAME = '%s'", kind, name), []string{"DEVCLASS"}, 1)
+		if err != nil || len(rows) == 0 {
+			return "", false
+		}
+		return strings.TrimSpace(rows[0]["DEVCLASS"]), true
+	}
+	if rows, err := saprfc.ReadTable(ctx, c, "TFDIR", fmt.Sprintf("FUNCNAME = '%s'", object), []string{"PNAME"}, 1); err == nil && len(rows) == 1 {
+		if group, ok := functionGroupOfMainProgram(strings.TrimSpace(rows[0]["PNAME"])); ok {
+			if pkg, ok := tadir("FUGR", group); ok {
+				return pkg, nil
+			}
+		}
+	}
+	if pkg, ok := tadir("PROG", object); ok {
+		return pkg, nil
+	}
+	if group, ok := functionGroupOfMainProgram(object); ok {
+		if pkg, ok := tadir("FUGR", group); ok {
+			return pkg, nil
+		}
+	}
+	if i := strings.Index(object, "="); i > 0 {
+		if pkg, ok := tadir("CLAS", object[:i]); ok {
+			return pkg, nil
+		}
+	}
+	return "", fmt.Errorf("%s not found in TADIR", object)
+}
+
+// functionGroupOfMainProgram maps SAPLZGRP to ZGRP and /NS/SAPLGRP to /NS/GRP.
+func functionGroupOfMainProgram(pname string) (string, bool) {
+	ns := ""
+	rest := pname
+	if strings.HasPrefix(pname, "/") {
+		if j := strings.Index(pname[1:], "/"); j >= 0 {
+			ns, rest = pname[:j+2], pname[j+2:]
+		}
+	}
+	if !strings.HasPrefix(rest, "SAPL") || len(rest) == 4 {
+		return "", false
+	}
+	return ns + rest[4:], true
 }
 
 func (s *debugUIServer) handleIndex(w http.ResponseWriter, r *http.Request) {
@@ -206,13 +415,23 @@ func (s *debugUIServer) snapshot(ctx context.Context, note string) *uiState {
 func (s *debugUIServer) handleState(w http.ResponseWriter, r *http.Request) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if err := s.gate(r.Context(), adt.OpRead, "DebugUIState", ""); err != nil {
+		writeJSON(w, &uiState{Target: s.target, Line: s.line, Note: err.Error()})
+		return
+	}
 	writeJSON(w, s.snapshot(r.Context(), ""))
 }
 
 func (s *debugUIServer) handleSystemDebugging(w http.ResponseWriter, r *http.Request) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	s.sysDbg = r.URL.Query().Get("on") == "true"
+	// System debugging widens what a breakpoint stops in to SAP's own code:
+	// a change to the session, refused where changes are.
+	if err := s.gate(r.Context(), adt.OpWorkflow, "DebugUISystemDebugging", ""); err != nil {
+		writeJSON(w, s.snapshot(r.Context(), err.Error()))
+		return
+	}
+	s.sysDbg = form(r, "on") == "true"
 	s.dbg.SystemDebugging(s.sysDbg)
 	note := "breakpoints in SAP standard code: off"
 	if s.sysDbg {
@@ -225,16 +444,16 @@ func (s *debugUIServer) handleBreakpoint(w http.ResponseWriter, r *http.Request)
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
-	if obj := strings.ToUpper(strings.TrimSpace(r.URL.Query().Get("object"))); obj != "" {
-		s.target = obj
-	}
-	if n, err := strconv.Atoi(r.URL.Query().Get("line")); err == nil && n > 0 {
-		s.line = n
-	}
-	if s.target == "" {
-		writeJSON(w, s.snapshot(r.Context(), "name an object first"))
+	target, line, ok := s.targetFrom(w, r)
+	if !ok {
 		return
 	}
+	// Checked before the fields change: a refused request leaves no trace.
+	if err := s.gate(r.Context(), adt.OpWorkflow, "DebugUIBreakpoint", target); err != nil {
+		writeJSON(w, s.snapshot(r.Context(), err.Error()))
+		return
+	}
+	s.target, s.line = target, line
 
 	bps, err := s.dbg.ADTAddBreakpoint(r.Context(), s.target, s.line, "")
 	if err != nil {
@@ -258,10 +477,11 @@ func (s *debugUIServer) handleListen(w http.ResponseWriter, r *http.Request) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
-	seconds := 60
-	if n, err := strconv.Atoi(r.URL.Query().Get("seconds")); err == nil && n > 0 {
-		seconds = n
+	if err := s.gate(r.Context(), adt.OpRead, "DebugUIListen", ""); err != nil {
+		writeJSON(w, s.snapshot(r.Context(), err.Error()))
+		return
 	}
+	seconds := listenSeconds(r)
 	// Listen stays a button of its own because the trigger is not always ours:
 	// a colleague in SE38, a scheduled job, an agent on another machine.
 	s.catchLocked(w, r, seconds, "")
@@ -303,22 +523,18 @@ func (s *debugUIServer) handleRun(w http.ResponseWriter, r *http.Request) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
-	if obj := strings.ToUpper(strings.TrimSpace(r.URL.Query().Get("object"))); obj != "" {
-		s.target = obj
-	}
-	if n, err := strconv.Atoi(r.URL.Query().Get("line")); err == nil && n > 0 {
-		s.line = n
-	}
-	if s.target == "" {
-		writeJSON(w, s.snapshot(r.Context(), "name an object first"))
+	target, line, ok := s.targetFrom(w, r)
+	if !ok {
 		return
 	}
-	// Run calls the target: code execution, refused on a read-only system
-	// before a breakpoint is set or the call goes out.
-	if err := cliWorkflowGate(withReadOnly(s.safety, s.readOnly), "DebugUIRun"); err != nil {
+	// Run calls the target: code execution, refused on a read-only system,
+	// outside the package allowlist, or where the operation list forbids
+	// it, before the fields change, a breakpoint is set or the call goes out.
+	if err := s.gate(r.Context(), adt.OpWorkflow, "DebugUIRun", target); err != nil {
 		writeJSON(w, s.snapshot(r.Context(), err.Error()))
 		return
 	}
+	s.target, s.line = target, line
 
 	// Nothing stops without a breakpoint, and making someone press two buttons
 	// in a fixed order to learn that is a poor way to teach it. If this session
@@ -347,27 +563,28 @@ func (s *debugUIServer) handleRun(w http.ResponseWriter, r *http.Request) {
 		_, _ = c.Call(ctx, target, rfc.Params{})
 	}()
 
-	seconds := 60
-	if n, err := strconv.Atoi(r.URL.Query().Get("seconds")); err == nil && n > 0 {
-		seconds = n
-	}
-	s.catchLocked(w, r, seconds, "called "+target+" — ")
+	s.catchLocked(w, r, listenSeconds(r), "called "+target+" — ")
 }
 
 func (s *debugUIServer) handleStep(w http.ResponseWriter, r *http.Request) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
-	if !s.attached {
-		writeJSON(w, s.snapshot(r.Context(), "not attached"))
-		return
-	}
 	kind := map[string]string{
 		"into": "stepInto", "over": "stepOver",
 		"out": "stepReturn", "continue": "stepContinue",
-	}[strings.ToLower(r.URL.Query().Get("type"))]
+	}[strings.ToLower(form(r, "type"))]
 	if kind == "" {
 		http.Error(w, "step kinds: into, over, out, continue", http.StatusBadRequest)
+		return
+	}
+	// Stepping runs the debuggee's code on.
+	if err := s.gate(r.Context(), adt.OpWorkflow, "DebugUIStep", ""); err != nil {
+		writeJSON(w, s.snapshot(r.Context(), err.Error()))
+		return
+	}
+	if !s.attached {
+		writeJSON(w, s.snapshot(r.Context(), "not attached"))
 		return
 	}
 
@@ -383,7 +600,7 @@ func (s *debugUIServer) handleStep(w http.ResponseWriter, r *http.Request) {
 // handleSource reads a frame's source through the same pinned session, so no
 // second HTTP client and no second logon are needed.
 func (s *debugUIServer) handleSource(w http.ResponseWriter, r *http.Request) {
-	object := strings.TrimSpace(r.URL.Query().Get("object"))
+	object := strings.TrimSpace(form(r, "object"))
 	if object == "" {
 		writeJSON(w, map[string]string{"source": "", "name": ""})
 		return
@@ -391,6 +608,10 @@ func (s *debugUIServer) handleSource(w http.ResponseWriter, r *http.Request) {
 
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if err := s.gate(r.Context(), adt.OpRead, "DebugUISource", ""); err != nil {
+		writeJSON(w, map[string]string{"source": "", "name": object, "error": err.Error()})
+		return
+	}
 
 	uri, err := s.dbg.ResolveSourceURI(r.Context(), object)
 	if err != nil {
@@ -408,10 +629,44 @@ func (s *debugUIServer) handleSource(w http.ResponseWriter, r *http.Request) {
 func (s *debugUIServer) handleDetach(w http.ResponseWriter, r *http.Request) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if err := s.gate(r.Context(), adt.OpRead, "DebugUIDetach", ""); err != nil {
+		writeJSON(w, s.snapshot(r.Context(), err.Error()))
+		return
+	}
 	if s.attached {
 		_ = s.dbg.ADTDetach(r.Context())
 	}
 	s.attached = false
 	s.debuggee = nil
 	writeJSON(w, s.snapshot(r.Context(), "detached"))
+}
+
+// targetFrom reads the object and line a breakpoint or Run names, falling
+// back to the current ones, without changing them. ok is false when an
+// answer has already been written.
+func (s *debugUIServer) targetFrom(w http.ResponseWriter, r *http.Request) (string, int, bool) {
+	target, line := s.target, s.line
+	if obj := strings.ToUpper(strings.TrimSpace(form(r, "object"))); obj != "" {
+		target = obj
+	}
+	if n, err := strconv.Atoi(form(r, "line")); err == nil && n > 0 {
+		line = n
+	}
+	if target == "" {
+		writeJSON(w, s.snapshot(r.Context(), "name an object first"))
+		return "", 0, false
+	}
+	if !debugUIObjectName.MatchString(target) {
+		writeJSON(w, s.snapshot(r.Context(), fmt.Sprintf("not an object name: %q", target)))
+		return "", 0, false
+	}
+	return target, line, true
+}
+
+// listenSeconds is how long a listen waits, from the body; 60 by default.
+func listenSeconds(r *http.Request) int {
+	if n, err := strconv.Atoi(form(r, "seconds")); err == nil && n > 0 && n <= 3600 {
+		return n
+	}
+	return 60
 }

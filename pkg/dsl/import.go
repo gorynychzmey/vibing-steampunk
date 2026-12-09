@@ -323,7 +323,10 @@ func (b *ImportBuilder) importFile(ctx context.Context, file ImportFile) ImportR
 		return result
 	}
 
-	deployResult, err := b.client.DeployFromFile(ctx, file.Path, b.packageName, b.transport)
+	// The file's own directory is its base: the workflow named it, and a
+	// symbolic link there that leads elsewhere is still refused.
+	deployResult, err := b.client.DeployFromFileWithOptions(ctx, filepath.Base(file.Path), b.packageName, b.transport,
+		&adt.DeployFromFileOptions{BaseDir: filepath.Dir(file.Path)})
 	if err != nil {
 		result.Message = fmt.Sprintf("deploy error: %v", err)
 		return result
@@ -524,6 +527,17 @@ func (b *ExportBuilder) Execute(ctx context.Context) (*BatchExportResult, error)
 	return result, nil
 }
 
+// exportOptions confines an export to the builder's output directory and lets
+// a re-export replace the files a previous one wrote (never through a
+// symbolic link).
+func (b *ExportBuilder) exportOptions() *adt.SaveToFileOptions {
+	dir := b.outputDir
+	if dir == "" {
+		dir = "."
+	}
+	return &adt.SaveToFileOptions{BaseDir: dir, Overwrite: true}
+}
+
 // exportObject exports a single object.
 func (b *ExportBuilder) exportObject(ctx context.Context, obj ExportObject) ExportResult {
 	result := ExportResult{
@@ -537,9 +551,9 @@ func (b *ExportBuilder) exportObject(ctx context.Context, obj ExportObject) Expo
 
 	// Handle class includes specially
 	if obj.Type == adt.ObjectTypeClass && obj.IncludeType != "" && obj.IncludeType != adt.ClassIncludeMain {
-		saveResult, err = b.client.SaveClassIncludeToFile(ctx, obj.Name, obj.IncludeType, b.outputDir)
+		saveResult, err = b.client.SaveClassIncludeToFileWithOptions(ctx, obj.Name, obj.IncludeType, ".", b.exportOptions())
 	} else {
-		saveResult, err = b.client.SaveToFile(ctx, obj.Type, obj.Name, "", b.outputDir)
+		saveResult, err = b.client.SaveToFileWithOptions(ctx, obj.Type, obj.Name, "", ".", b.exportOptions())
 	}
 
 	if err != nil {

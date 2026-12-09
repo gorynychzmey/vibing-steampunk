@@ -67,8 +67,12 @@ func (s *Server) deployFromFile(ctx context.Context, request mcp.CallToolRequest
 		res = s.withDescription(ctx, res, result.ObjectType, result.ObjectName, getStringParam(request.GetArguments(), "parent"), getStringParam(request.GetArguments(), "description"), transport)
 	}
 	if result != nil && result.Success && strings.HasPrefix(strings.ToUpper(result.ObjectType), "PROG") {
-		src, _ := os.ReadFile(filePath)
-		res = withHint(res, s.textPoolHint(ctx, adt.TextPoolTarget{Type: "PROG", Name: result.ObjectName}, string(src)))
+		// The same containment as the deployment itself: the hint reads the
+		// file again, and must not read anything the deploy would refuse.
+		if resolved, rerr := adt.ResolveLocalSourceFile("", filePath); rerr == nil {
+			src, _ := os.ReadFile(resolved)
+			res = withHint(res, s.textPoolHint(ctx, adt.TextPoolTarget{Type: "PROG", Name: result.ObjectName}, string(src)))
+		}
 	}
 	return res, nil
 }
@@ -97,6 +101,11 @@ func (s *Server) handleSaveToFile(ctx context.Context, request mcp.CallToolReque
 	} else if p, ok := request.GetArguments()["output_dir"].(string); ok {
 		outputPath = p
 	}
+
+	// An existing file is replaced only on request; the path itself is
+	// confined to the working directory by the client (SaveToFileOptions).
+	overwrite, _ := request.GetArguments()["overwrite"].(bool)
+	saveOpts := &adt.SaveToFileOptions{Overwrite: overwrite}
 
 	// Check for include parameter (for class includes)
 	includeStr := ""
@@ -156,7 +165,7 @@ func (s *Server) handleSaveToFile(ctx context.Context, request mcp.CallToolReque
 			return newToolResultError(fmt.Sprintf("invalid include type: %s (expected: main, testclasses, definitions, implementations, macros)", includeStr)), nil
 		}
 
-		result, err := s.adtClient.SaveClassIncludeToFile(ctx, objectName, includeType, outputPath)
+		result, err := s.adtClient.SaveClassIncludeToFileWithOptions(ctx, objectName, includeType, outputPath, saveOpts)
 		if err != nil {
 			return newToolResultError(fmt.Sprintf("SaveClassIncludeToFile failed: %v", err)), nil
 		}
@@ -164,7 +173,7 @@ func (s *Server) handleSaveToFile(ctx context.Context, request mcp.CallToolReque
 		return mcp.NewToolResultText(string(output)), nil
 	}
 
-	result, err := s.adtClient.SaveToFile(ctx, objType, objectName, parentName, outputPath)
+	result, err := s.adtClient.SaveToFileWithOptions(ctx, objType, objectName, parentName, outputPath, saveOpts)
 	if err != nil {
 		return newToolResultError(fmt.Sprintf("SaveToFile failed: %v", err)), nil
 	}

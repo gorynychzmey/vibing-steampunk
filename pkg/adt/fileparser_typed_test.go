@@ -195,6 +195,7 @@ func TestATypedFileNeedsAnObjectNameAsItsStem(t *testing.T) {
 // transport; any request would panic.
 func TestDeployFromFileRefusesATopIncludeBeforeAnyRequest(t *testing.T) {
 	path := writeFixture(t, "zrep_top.prog.abap", "PROGRAM zrep.\n")
+	t.Chdir(filepath.Dir(path))
 	c := &Client{}
 	_, err := c.DeployFromFile(context.Background(), path, "$TMP", "")
 	if err == nil || !strings.Contains(err.Error(), "ZREP_TOP") {

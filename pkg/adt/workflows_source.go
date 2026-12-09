@@ -279,6 +279,9 @@ func WriteSourceResultReport(result *WriteSourceResult) error {
 //   - create: Create new object only (fails if exists)
 //   - update: Update existing object only (fails if not exists)
 func (c *Client) WriteSource(ctx context.Context, objectType, name, source string, opts *WriteSourceOptions) (*WriteSourceResult, error) {
+	// Reads in a write workflow go to SAP: a cached body must never be
+	// the base of what is written back.
+	ctx = WithFreshReads(ctx)
 	// Debug logging
 	if os.Getenv("VSP_DEBUG") == "true" {
 		fmt.Fprintf(os.Stderr, "[DEBUG] WriteSource: BaseURL=%s, objectType=%s, name=%s\n", c.config.BaseURL, objectType, name)
@@ -1678,6 +1681,9 @@ type CloneObjectResult struct {
 // CloneObject copies an ABAP object to a new name.
 // Supported types: PROG, CLAS, INTF
 func (c *Client) CloneObject(ctx context.Context, objectType, sourceName, targetName, targetPackage string) (*CloneObjectResult, error) {
+	// Reads in a write workflow go to SAP: a cached body must never be
+	// the base of what is written back.
+	ctx = WithFreshReads(ctx)
 	// Safety check
 	if err := c.checkSafety(OpCreate, "CloneObject"); err != nil {
 		return nil, err

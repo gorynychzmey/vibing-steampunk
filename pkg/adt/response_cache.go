@@ -137,6 +137,23 @@ func newResponseCache(store ResponseStore, ttl time.Duration) *responseCache {
 	return &responseCache{store: store, ttl: ttl}
 }
 
+// persistableHeaders are the only response headers the cache keeps. They
+// describe the body; everything else, Set-Cookie, the CSRF token and the
+// SAP session and context ids first of all, belongs to the session the
+// response was obtained in and must not be replayed or written to disk.
+var persistableHeaders = []string{"Content-Type", "Content-Language", "Etag", "Last-Modified"}
+
+// PersistableHeaders returns the subset of h a response cache may keep.
+func PersistableHeaders(h http.Header) http.Header {
+	out := http.Header{}
+	for _, name := range persistableHeaders {
+		if vs := h.Values(name); len(vs) > 0 {
+			out[http.CanonicalHeaderKey(name)] = append([]string(nil), vs...)
+		}
+	}
+	return out
+}
+
 func (c *responseCache) get(key string) (*Response, bool) {
 	r, ok := c.store.Get(key)
 	if !ok {
@@ -146,13 +163,13 @@ func (c *responseCache) get(key string) (*Response, bool) {
 	c.hits.Add(1)
 	body := make([]byte, len(r.Body))
 	copy(body, r.Body)
-	return &Response{StatusCode: r.StatusCode, Headers: r.Headers.Clone(), Body: body}, true
+	return &Response{StatusCode: r.StatusCode, Headers: PersistableHeaders(r.Headers), Body: body}, true
 }
 
 func (c *responseCache) put(key string, resp *Response) {
 	body := make([]byte, len(resp.Body))
 	copy(body, resp.Body)
-	c.store.Put(key, &CachedResponse{StatusCode: resp.StatusCode, Headers: resp.Headers.Clone(), Body: body, Expires: time.Now().Add(c.ttl)})
+	c.store.Put(key, &CachedResponse{StatusCode: resp.StatusCode, Headers: PersistableHeaders(resp.Headers), Body: body, Expires: time.Now().Add(c.ttl)})
 }
 
 func (c *responseCache) invalidate() {

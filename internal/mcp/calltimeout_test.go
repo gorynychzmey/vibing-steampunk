@@ -134,6 +134,7 @@ func TestLongCallsHonourTimeoutParam(t *testing.T) {
 	// only overrun allowed.
 	s := slowSAP(t, 20*time.Second)
 	file := filepath.Join(t.TempDir(), "zdemo_long.prog.abap")
+	t.Chdir(filepath.Dir(file))
 	if err := os.WriteFile(file, []byte("REPORT zdemo_long.\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}

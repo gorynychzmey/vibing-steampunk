@@ -79,6 +79,9 @@ func ResolveCreateTableSpec(opts CreateTableOptions) (CreateTableOptions, error)
 // CreateTable creates a new DDIC transparent table from JSON-like options.
 // This is a high-level tool that handles the full workflow: create → set source → activate.
 func (c *Client) CreateTable(ctx context.Context, opts CreateTableOptions) error {
+	// Reads in a write workflow go to SAP: a cached body must never be
+	// the base of what is written back.
+	ctx = WithFreshReads(ctx)
 	// Validate input first: the package default below is part of what the gate
 	// has to see.
 	opts.Name = strings.ToUpper(opts.Name)

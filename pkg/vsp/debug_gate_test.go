@@ -1,6 +1,7 @@
 package vsp
 
 import (
+	"github.com/oisee/vibing-steampunk/pkg/config"
 	"strings"
 	"testing"
 )
@@ -47,7 +48,7 @@ func TestCLIDebugGate(t *testing.T) {
 	t.Setenv("SAP_READ_ONLY", "")
 	for _, tc := range cases {
 		cfg.AllowedOps, cfg.DisallowedOps = tc.allowed, tc.disallowd
-		err := cliDebugGate(&systemParams{ReadOnly: tc.readOnly}, "Debug")
+		err := cliDebugGate(&systemParams{Restrictions: config.Restrictions{ReadOnly: tc.readOnly}}, "Debug")
 		if (err == nil) != tc.want {
 			t.Errorf("%+v: got %v", tc, err)
 		}
@@ -77,7 +78,7 @@ func TestDebugGrantRefusedFromDotEnv(t *testing.T) {
 	cfg.AllowedOps = ""
 
 	withShellAllowedOps(t, "RSQIB", false)
-	if err := cliDebugGate(&systemParams{ReadOnly: true}, "Debug"); err == nil || !strings.Contains(err.Error(), ".env") {
+	if err := cliDebugGate(&systemParams{Restrictions: config.Restrictions{ReadOnly: true}}, "Debug"); err == nil || !strings.Contains(err.Error(), ".env") {
 		t.Fatalf("grant from .env: want a refusal naming .env, got %v", err)
 	}
 	if err := checkDebugGrantSource("RSQIB", false); err == nil {
@@ -91,7 +92,7 @@ func TestDebugGrantRefusedFromDotEnv(t *testing.T) {
 	}
 
 	withShellAllowedOps(t, "RSQIB", true)
-	if err := cliDebugGate(&systemParams{ReadOnly: true}, "Debug"); err != nil {
+	if err := cliDebugGate(&systemParams{Restrictions: config.Restrictions{ReadOnly: true}}, "Debug"); err != nil {
 		t.Fatalf("grant from the environment refused: %v", err)
 	}
 }

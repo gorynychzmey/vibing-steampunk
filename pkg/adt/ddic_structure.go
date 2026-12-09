@@ -114,6 +114,9 @@ func blank(b []byte, from, to int) {
 // afterwards: SAP has answered an append's activation with success while
 // leaving only the inactive version in DD02L.
 func (c *Client) CreateStructure(ctx context.Context, opts StructureOptions) (*StructureResult, error) {
+	// Reads in a write workflow go to SAP: a cached body must never be
+	// the base of what is written back.
+	ctx = WithFreshReads(ctx)
 	opts.Name = strings.ToUpper(strings.TrimSpace(opts.Name))
 	if opts.Package == "" {
 		opts.Package = "$TMP"
