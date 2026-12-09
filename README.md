@@ -985,9 +985,9 @@ real environment; a `./.env` cannot set it). Allow it only where the path to the
 gateway is isolated and access-controlled, and treat that RFC password as exposed.
 An allowed channel is named as unencrypted on stderr when the MCP server starts and on
 the first logon. Without the acknowledgement the debugger and Lua scripts use their
-HTTPS route instead, and no RFC logon is attempted. For SNC, the Windows build can
-carry ADT over SAP's own `sapnwrfc.dll` (upstream's `snc` system block); that path is
-not part of this client.
+HTTPS route instead, and no RFC logon is attempted. SNC is not available in this
+build: upstream vibing-steampunk has a Windows-only route that carries ADT over SAP's
+own `sapnwrfc.dll`, and this classic RFC client is not part of it.
 
 ```json
 {"systems": {"dev": {"url": "https://dev.example.local:44300", "client": "001",
