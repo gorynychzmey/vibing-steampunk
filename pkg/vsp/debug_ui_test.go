@@ -20,7 +20,7 @@ func TestDebugUIServesItsPage(t *testing.T) {
 		t.Fatalf("GET / = %d, want 200", rec.Code)
 	}
 	body := rec.Body.String()
-	for _, want := range []string{"<title>vsp debugger</title>", "/api/listen", "/api/step?type=into", "/api/bp", "Call stack"} {
+	for _, want := range []string{"<title>vsp debugger</title>", "/api/listen", "/api/step", "type: 'into'", "/api/bp", "Call stack", "X-VSP-Token"} {
 		if !strings.Contains(body, want) {
 			t.Errorf("the served page is missing %q — is the embed resolving?", want)
 		}
@@ -68,7 +68,7 @@ func TestDebugUIStateWhenDetached(t *testing.T) {
 func TestDebugUIRejectsAnUnsupportedStep(t *testing.T) {
 	srv := &debugUIServer{attached: true}
 	rec := httptest.NewRecorder()
-	srv.handleStep(rec, httptest.NewRequestWithContext(t.Context(), http.MethodPost, "/api/step?type=terminateDebuggee", nil))
+	srv.handleStep(rec, formRequest(t, "/api/step", "type=terminateDebuggee"))
 	if rec.Code != http.StatusBadRequest {
 		t.Fatalf("step type terminateDebuggee = %d, want 400 — the UI offers four steps and must not pass others through", rec.Code)
 	}

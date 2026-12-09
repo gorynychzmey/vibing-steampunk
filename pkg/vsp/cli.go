@@ -338,31 +338,10 @@ func getClient(params *systemParams) (*adt.Client, error) {
 	return client, err
 }
 
-func buildClient(params *systemParams) (*adt.Client, error) {
-	opts := []adt.Option{
-		adt.WithClient(params.Client),
-		adt.WithLanguage(params.Language),
-	}
-
-	// The identity pin. The user a password logon would send is checked here,
-	// so a wrong one is refused before it ever reaches SAP; a cookie or single
-	// sign-on session has no user name until the system says it.
-	basicUser := params.User
-	if params.UsesSSO() || params.CookieFile != "" || params.CookieString != "" || len(params.TransportCmd) > 0 {
-		basicUser = ""
-	}
-	pinOpt, err := cliPinOption(params, basicUser)
-	if err != nil {
-		return nil, err
-	}
-	if pinOpt != nil {
-		opts = append(opts, pinOpt)
-	}
-
-	// Carry the system's declared safety into the client. Without this a
-	// read_only system is only read-only when the MCP server is talking; every
-	// CLI subcommand wrote happily, which is the opposite of what the setting
-	// says and the opposite of what a careful person would assume.
+// cliSafetyConfig is the safety a system's settings declare, for the client
+// and for anything else that acts on the system without one (the debugger
+// UI). restricted reports whether any setting differs from unrestricted.
+func cliSafetyConfig(params *systemParams) (adt.SafetyConfig, bool) {
 	safety := adt.UnrestrictedSafetyConfig()
 	restricted := false
 	if params.ReadOnly {
@@ -394,6 +373,35 @@ func buildClient(params *systemParams) (*adt.Client, error) {
 		safety.AllowTransportableEdits = true
 		restricted = true
 	}
+	return safety, restricted
+}
+
+func buildClient(params *systemParams) (*adt.Client, error) {
+	opts := []adt.Option{
+		adt.WithClient(params.Client),
+		adt.WithLanguage(params.Language),
+	}
+
+	// The identity pin. The user a password logon would send is checked here,
+	// so a wrong one is refused before it ever reaches SAP; a cookie or single
+	// sign-on session has no user name until the system says it.
+	basicUser := params.User
+	if params.UsesSSO() || params.CookieFile != "" || params.CookieString != "" || len(params.TransportCmd) > 0 {
+		basicUser = ""
+	}
+	pinOpt, err := cliPinOption(params, basicUser)
+	if err != nil {
+		return nil, err
+	}
+	if pinOpt != nil {
+		opts = append(opts, pinOpt)
+	}
+
+	// Carry the system's declared safety into the client. Without this a
+	// read_only system is only read-only when the MCP server is talking; every
+	// CLI subcommand wrote happily, which is the opposite of what the setting
+	// says and the opposite of what a careful person would assume.
+	safety, restricted := cliSafetyConfig(params)
 	if restricted {
 		opts = append(opts, adt.WithSafety(safety))
 	}

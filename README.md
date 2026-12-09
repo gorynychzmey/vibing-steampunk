@@ -1313,8 +1313,9 @@ parts (#271); a failed transport download is an error (#302).
 
 **The CLI honours `read_only` in `.vsp.json` and `SAP_READ_ONLY`** for
 `vsp rfc call`, `rfc run`, `rfc adt` with a method other than GET/HEAD/OPTIONS,
-`vsp trace run --call`, `vsp trace unit --call`, the Run button of
-`vsp debug ui`, `run` and `call` in the `vsp debug` REPL, `eset` and
+`vsp trace run --call`, `vsp trace unit --call`, the Run, breakpoint,
+system-code and step buttons of `vsp debug ui` (which also applies
+`allowed_packages` to breakpoints and Run), `run` and `call` in the `vsp debug` REPL, `eset` and
 writing `adt` requests in the `vsp rfc debug` / `vsp adt debug` REPLs, and the
 `vsp lua` bindings that overwrite variables (`setVariable`, `injectCheckpoint`,
 `forceReplay`, `replayFromStep`).
