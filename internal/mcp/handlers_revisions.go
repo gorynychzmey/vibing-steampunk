@@ -49,7 +49,7 @@ func (s *Server) handleGetRevisionSource(ctx context.Context, request mcp.CallTo
 		return newToolResultError(fmt.Sprintf("GetRevisionSource failed: %v", err)), nil
 	}
 
-	return mcp.NewToolResultText(source), nil
+	return newBackendResult("source of revision "+versionURI, source), nil
 }
 
 func (s *Server) handleCompareVersions(ctx context.Context, request mcp.CallToolRequest) (*mcp.CallToolResult, error) {

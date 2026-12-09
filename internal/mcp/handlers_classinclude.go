@@ -44,7 +44,7 @@ func (s *Server) handleGetClassInclude(ctx context.Context, request mcp.CallTool
 		return newToolResultError(fmt.Sprintf("Failed to get class include: %v", err)), nil
 	}
 
-	return mcp.NewToolResultText(source), nil
+	return newBackendResult("source of CLAS "+className+" include "+includeType, source), nil
 }
 
 func (s *Server) handleCreateTestInclude(ctx context.Context, request mcp.CallToolRequest) (*mcp.CallToolResult, error) {

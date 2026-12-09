@@ -57,3 +57,34 @@ func newBoundaryID() string {
 	}
 	return hex.EncodeToString(b[:])
 }
+
+// backendPayloads returns text with every delimited SAP-DATA item replaced by
+// its payload alone (statement and markers dropped); text without one comes
+// back unchanged. For vsp's own inspection of a result, such as whether it
+// is empty, never for output.
+func backendPayloads(text string) string {
+	if !strings.Contains(text, backendBegin) {
+		return text
+	}
+	var b strings.Builder
+	for {
+		i := strings.Index(text, backendBegin)
+		if i < 0 {
+			break
+		}
+		rest := text[i+len(backendBegin):]
+		gt := strings.Index(rest, ">>>\n")
+		if gt < 0 {
+			break
+		}
+		id := rest[:gt]
+		body := rest[gt+4:]
+		end := strings.Index(body, backendEnd+id+">>>")
+		if end < 0 {
+			break
+		}
+		b.WriteString(body[:end])
+		text = body[end+len(backendEnd)+len(id)+3:]
+	}
+	return b.String()
+}

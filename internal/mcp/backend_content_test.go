@@ -132,10 +132,12 @@ func TestPlainSourceToolsAreDelimited(t *testing.T) {
 		h    func(context.Context, mcp.CallToolRequest) (*mcp.CallToolResult, error)
 		args map[string]any
 	}{
-		"GetProgram":   {s.handleGetProgram, map[string]any{"program_name": "ZDEMO_PLAIN"}},
-		"GetClass":     {s.handleGetClass, map[string]any{"class_name": "ZCL_DEMO_PLAIN"}},
-		"GetInterface": {s.handleGetInterface, map[string]any{"interface_name": "ZIF_DEMO_PLAIN"}},
-		"GetInclude":   {s.handleGetInclude, map[string]any{"include_name": "ZDEMO_PLAIN_TOP"}},
+		"GetProgram":        {s.handleGetProgram, map[string]any{"program_name": "ZDEMO_PLAIN"}},
+		"GetClass":          {s.handleGetClass, map[string]any{"class_name": "ZCL_DEMO_PLAIN"}},
+		"GetInterface":      {s.handleGetInterface, map[string]any{"interface_name": "ZIF_DEMO_PLAIN"}},
+		"GetInclude":        {s.handleGetInclude, map[string]any{"include_name": "ZDEMO_PLAIN_TOP"}},
+		"GetClassInclude":   {s.handleGetClassInclude, map[string]any{"class_name": "ZCL_DEMO_PLAIN", "include_type": "main"}},
+		"GetRevisionSource": {s.handleGetRevisionSource, map[string]any{"version_uri": "/sap/bc/adt/programs/programs/zdemo_plain/source/main"}},
 	}
 	for name, c := range cases {
 		t.Run(name, func(t *testing.T) {
@@ -147,5 +149,17 @@ func TestPlainSourceToolsAreDelimited(t *testing.T) {
 				t.Errorf("payload = %q", got)
 			}
 		})
+	}
+}
+
+func TestBackendPayloadsForEmptiness(t *testing.T) {
+	if !looksEmpty(resultText(newBackendResult("source of PROG ZDEMO_EMPTY", ""))) {
+		t.Error("an empty delimited read does not look empty")
+	}
+	if looksEmpty(resultText(newBackendResult("source of PROG ZDEMO", "REPORT zdemo."))) {
+		t.Error("a delimited read with a body looks empty")
+	}
+	if got := backendPayloads("plain"); got != "plain" {
+		t.Errorf("backendPayloads(plain) = %q", got)
 	}
 }
