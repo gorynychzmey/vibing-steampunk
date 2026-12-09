@@ -189,3 +189,27 @@ func TestGetCodeCoverage_RefusedUnderReadOnly(t *testing.T) {
 		})
 	}
 }
+
+// Workflows that end in a test run check the test-run gate before their
+// first request, so a refused run leaves nothing behind.
+func TestTestRunningWorkflows_RefuseUpFront(t *testing.T) {
+	ctx := context.Background()
+	c, mock := readOnlyMockClient(false)
+	c.config.Safety.DisallowedOps = "T"
+	if _, err := c.ExecuteABAP(ctx, "lv_result = 1.", nil); err == nil || !strings.Contains(err.Error(), "type T") {
+		t.Errorf("ExecuteABAP: got %v", err)
+	}
+	if _, err := c.CreateClassWithTests(ctx, "ZCL_DEMO_T", "demo", "$TMP", "CLASS zcl_demo_t DEFINITION. ENDCLASS.", "", ""); err == nil || !strings.Contains(err.Error(), "type T") {
+		t.Errorf("CreateClassWithTests: got %v", err)
+	}
+	if _, err := c.TraceExecution(ctx, &TraceExecutionOptions{RunTests: true, TestObjectURI: "/sap/bc/adt/oo/classes/zcl_demo_t"}); err == nil || !strings.Contains(err.Error(), "type T") {
+		t.Errorf("TraceExecution: got %v", err)
+	}
+	c.config.Safety.DisallowedOps = "CDUA"
+	if _, err := c.ExecuteABAP(ctx, "lv_result = 1.", &ExecuteABAPOptions{RiskLevel: "dangerous"}); err == nil {
+		t.Error("ExecuteABAP dangerous with U disallowed: accepted")
+	}
+	if len(mock.requests) != 0 {
+		t.Errorf("refused workflows sent %d request(s)", len(mock.requests))
+	}
+}

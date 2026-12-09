@@ -115,9 +115,20 @@ func TestTransportEntryCommandsCheckPackagesBeforeTheBridge(t *testing.T) {
 	}{
 		{"add", transportAddCmd, []string{"A4HK900001", "R3TR PROG ZDEMO_OUT"}},
 		{"remove", transportRemoveCmd, []string{"A4HK900001", "R3TR PROG ZDEMO_OUT"}},
+		{"move", transportMoveCmd, []string{"R3TR PROG ZDEMO_OUT"}},
+		{"merge", transportMergeCmd, []string{"A4HK900001"}},
 	} {
 		t.Run(run.name, func(t *testing.T) {
 			upgrade := wsAuthServer(t, `"user":"TESTUSER","password":"secret","allowed_packages":["$ZDEMO"],`)
+			switch run.name {
+			case "move":
+				_ = run.cmd.Flags().Set("from", "A4HK900001")
+				_ = run.cmd.Flags().Set("to", "A4HK900002")
+				t.Cleanup(func() { _ = run.cmd.Flags().Set("from", ""); _ = run.cmd.Flags().Set("to", "") })
+			case "merge":
+				_ = run.cmd.Flags().Set("into", "A4HK900002")
+				t.Cleanup(func() { _ = run.cmd.Flags().Set("into", "") })
+			}
 			err := run.cmd.RunE(run.cmd, run.args)
 			if err == nil || !strings.Contains(err.Error(), "package") {
 				t.Fatalf("want a package refusal, got %v", err)

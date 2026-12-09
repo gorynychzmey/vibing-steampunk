@@ -82,9 +82,12 @@ type Action struct {
 	// Op is the operation the core checks against the safety configuration
 	// before the handler runs. A Read action declares a read operation
 	// (adt.OpRead, OpSearch, OpQuery, OpFreeSQL, OpIntelligence); a Mutate or
-	// Execute action one that changes the system (OpCreate, OpUpdate,
-	// OpDelete, OpActivate, OpWorkflow, or OpTransport, which the core also
-	// refuses without --enable-transports).
+	// Execute action one that changes the system or runs code (OpCreate,
+	// OpUpdate, OpDelete, OpActivate, OpWorkflow, OpTest for a test or check
+	// run, OpDebug for debugging, or OpTransport, which the core also refuses
+	// without --enable-transports). An action that runs tests or debugs
+	// through Env.RFC or Env.ZADTVSP must declare OpTest or OpDebug: those
+	// routes carry no safety configuration of their own.
 	Op      adt.OperationType
 	Handler Handler
 }
@@ -205,7 +208,7 @@ var readOps = map[adt.OperationType]bool{
 
 var writeOps = map[adt.OperationType]bool{
 	adt.OpCreate: true, adt.OpUpdate: true, adt.OpDelete: true, adt.OpActivate: true, adt.OpWorkflow: true,
-	adt.OpTransport: true,
+	adt.OpTransport: true, adt.OpTest: true, adt.OpDebug: true,
 }
 
 // Validate checks a set of extensions: each action complete and consistent,

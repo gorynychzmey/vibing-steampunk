@@ -370,3 +370,22 @@ func TestReleaseHeldLocks(t *testing.T) {
 		t.Errorf("a released lock was unlocked again: %v", srv.requests())
 	}
 }
+
+// A position after '#' in an activation reference names a place in the
+// object, as SAP's own URIs do, and does not make the reference invalid; the
+// part before it is still checked.
+func TestActivate_AcceptsAPositionFragment(t *testing.T) {
+	ctx := context.Background()
+	srv := newPackageGateServer(t, gatePackages)
+	c := newPackageGateClient(srv, WithAllowedPackages("$ZDEMO"))
+	_, err := c.Activate(ctx, urlIn+"/source/main#start=12,0", "ZDEMO_IN")
+	if err != nil && strings.Contains(err.Error(), "invalid") {
+		t.Errorf("a position fragment was refused: %v", err)
+	}
+	if _, err := c.Activate(ctx, urlOut+"#start=1", "ZDEMO_OUT"); err == nil || !strings.Contains(err.Error(), "ZOTHER_PKG") {
+		t.Errorf("a foreign object with a fragment: got %v", err)
+	}
+	if _, err := c.Activate(ctx, urlIn+"/../zdemo_out#x", "ZDEMO_OUT"); err == nil {
+		t.Error("a dotted reference with a fragment was accepted")
+	}
+}

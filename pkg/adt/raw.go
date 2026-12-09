@@ -40,16 +40,18 @@ func (c *Client) checkRawRequest(method, path string, query url.Values) error {
 	op := "RawRequest " + method
 	pathOnly, rawQuery, _ := strings.Cut(path, "?")
 	lower := strings.ToLower(pathOnly)
+	// The query the request carries is the caller's plus any in the path;
+	// merged into a copy, so the caller's values are not changed.
+	merged := url.Values{}
+	for k, v := range query {
+		merged[k] = append([]string(nil), v...)
+	}
 	if q, err := url.ParseQuery(rawQuery); err == nil {
 		for k, v := range q {
-			for _, val := range v {
-				if query == nil {
-					query = url.Values{}
-				}
-				query.Add(k, val)
-			}
+			merged[k] = append(merged[k], v...)
 		}
 	}
+	query = merged
 	read := method == http.MethodGet || method == http.MethodHead
 	if strings.Contains(lower, "/debugger") {
 		if err := c.checkSafety(OpDebug, op); err != nil {

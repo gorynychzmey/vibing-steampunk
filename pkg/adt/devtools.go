@@ -180,7 +180,7 @@ func (c *Client) Activate(ctx context.Context, objectURL string, objectName stri
 	if err := c.checkMutation(ctx, MutationContext{
 		Op:        OpActivate,
 		OpName:    "Activate",
-		ObjectURL: objectURL,
+		ObjectURL: activationCheckURL(objectURL),
 	}); err != nil {
 		return nil, err
 	}
@@ -204,6 +204,17 @@ func (c *Client) Activate(ctx context.Context, objectURL string, objectName stri
 		return result, err
 	}
 	return c.activateWithInactiveParts(ctx, objectURL, objectName, result)
+}
+
+// activationCheckURL is the part of an activation reference the gate checks.
+// The reference goes into the activation document, not into a request path,
+// and SAP's own URIs may carry a position or a part after '#'
+// (.../source/main#start=12): that names a place in the object, not another
+// object, so it is left out of the check. Everything before it is checked
+// in full.
+func activationCheckURL(uri string) string {
+	base, _, _ := strings.Cut(uri, "#")
+	return base
 }
 
 // refusedWithoutReason is a refusal with nothing in it: no message, no
@@ -538,7 +549,7 @@ func (c *Client) ActivateMultiple(ctx context.Context, objects []ObjectRef) (*Ac
 		if err := c.checkMutation(ctx, MutationContext{
 			Op:        OpActivate,
 			OpName:    "ActivateMultiple",
-			ObjectURL: obj.URI,
+			ObjectURL: activationCheckURL(obj.URI),
 		}); err != nil {
 			return nil, err
 		}

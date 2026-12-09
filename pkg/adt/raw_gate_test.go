@@ -48,3 +48,13 @@ func TestRawRequest_ChecksWhatItReaches(t *testing.T) {
 		t.Error("a read did not reach the system")
 	}
 }
+
+// The check does not change the query the caller passes.
+func TestRawRequest_LeavesTheCallersQueryAlone(t *testing.T) {
+	c, _ := readOnlyMockClient(false)
+	q := url.Values{"a": {"1"}}
+	_, _ = c.RawRequest(context.Background(), http.MethodGet, "/sap/bc/adt/discovery?b=2", q, "", "", nil, false)
+	if len(q) != 1 || q.Get("a") != "1" {
+		t.Errorf("caller's query changed: %v", q)
+	}
+}

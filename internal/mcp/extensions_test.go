@@ -268,3 +268,29 @@ type staticExtension struct {
 func (e staticExtension) Name() string             { return e.name }
 func (e staticExtension) Help() string             { return "" }
 func (e staticExtension) Actions() []mcpext.Action { return e.actions }
+
+// An extension action that declares debugging is refused before its handler
+// on a profile that refuses changes, as the built-in debugger is.
+func TestExtensionDebugActionRefusedWithoutTheGrant(t *testing.T) {
+	var calls atomic.Int32
+	dbg := debugExtension{calls: &calls}
+	sap := newFakeSAP(t)
+	s := NewServer(&Config{BaseURL: sap.srv.URL, Username: "u", Password: "p", Client: "001",
+		Mode: "hyperfocused", DisallowedOps: "CDUAW", Extensions: []mcpext.Extension{dbg}})
+	res := callSAP(t, s, "catch", "")
+	if !res.IsError || !strings.Contains(resultText(res), "debugging") || calls.Load() != 0 {
+		t.Errorf("catch on a no-change profile: %q, %d calls", resultText(res), calls.Load())
+	}
+}
+
+type debugExtension struct{ calls *atomic.Int32 }
+
+func (d debugExtension) Name() string { return "dbgext" }
+func (d debugExtension) Help() string { return "" }
+func (d debugExtension) Actions() []mcpext.Action {
+	return []mcpext.Action{{Action: "catch", Class: mcpext.Execute, Op: adt.OpDebug,
+		Handler: func(ctx context.Context, env mcpext.Env, name string, params map[string]any) (*mcp.CallToolResult, error) {
+			d.calls.Add(1)
+			return mcp.NewToolResultText("caught"), nil
+		}}}
+}
