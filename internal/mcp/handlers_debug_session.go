@@ -52,6 +52,12 @@ type debugSession struct {
 // facade where it is installed. HTTPS is the fallback and is not a lesser one —
 // the conformance test requires both to answer identically.
 func (s *Server) debugger(ctx context.Context) (*debugSession, error) {
+	// Debugging is a capability of its own (OpDebug): refused under
+	// --read-only and where changes are disallowed unless --allowed-ops
+	// names B, before any connection is opened.
+	if err := s.checkDebug("Debugger"); err != nil {
+		return nil, err
+	}
 	s.debugMu.Lock()
 	defer s.debugMu.Unlock()
 	if s.debugSess != nil {
@@ -79,6 +85,16 @@ func (s *Server) debugger(ctx context.Context) (*debugSession, error) {
 		http:  httpTransport,
 	}
 	return s.debugSess, nil
+}
+
+// checkDebug applies the debugging gate (OpDebug) of the server's safety
+// configuration.
+func (s *Server) checkDebug(opName string) error {
+	if s.adtClient != nil {
+		return s.adtClient.Safety().CheckOperation(adt.OpDebug, opName)
+	}
+	safety := adt.SafetyConfig{ReadOnly: s.config.ReadOnly, AllowedOps: s.config.AllowedOps, DisallowedOps: s.config.DisallowedOps}
+	return safety.CheckOperation(adt.OpDebug, opName)
 }
 
 // statefulADTTransport builds the HTTPS session the debugger holds for its whole

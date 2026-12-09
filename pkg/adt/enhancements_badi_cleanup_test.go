@@ -54,7 +54,7 @@ func TestCreateBadiImplementation_UnknownRequestKeepsTheContainer(t *testing.T) 
 	rec := &adtRecorder{}
 	client := newStubbedClient(t, rec,
 		badiRoute(http.StatusCreated, "", http.StatusInternalServerError, "ZDEMO"),
-		WithTransportChoice("off"), WithAllowTransportableEdits(), WithAllowedTransports("TR-ALLOWED*"))
+		WithTransportChoice("off"), WithAllowTransportableEdits(), WithAllowedTransports("TRXK900102*"))
 
 	u, err := client.CreateBadiImplementation(context.Background(), testBadiOptions("ZDEMO", ""))
 	var pce *PartialCreateError

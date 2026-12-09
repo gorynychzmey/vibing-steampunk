@@ -232,7 +232,7 @@ func TestHandleUpdateSource_AutoLockRejectsBeforeLockOrPut(t *testing.T) {
 			args: map[string]any{
 				"object_url": objectURL,
 				"source":     "REPORT zdemo_reject.",
-				"transport":  "TR-EXAMPLE",
+				"transport":  "TRXK900104",
 			},
 			wantSearches: 1,
 		},

@@ -169,6 +169,7 @@ var fakeSearchKinds = []struct{ collection, typ string }{
 	{"ddic/tables", "TABL/DT"},
 	{"ddic/ddl/sources", "DDLS/DF"},
 	{"messageclass", "MSAG/N"},
+	{"businessservices/bindings", "SRVB/SVB"},
 }
 
 // fakeSearchHits answers a repository search for query with one hit per
@@ -283,7 +284,7 @@ const (
 )
 
 // synthValue gives a plausible value for a parameter by its name, in the
-// repository's sanitised vocabulary: $TMP, ZDEMO_*, TR-EXAMPLE. ok=false
+// repository's sanitised vocabulary: $TMP, ZDEMO_*, TRXK900104. ok=false
 // leaves the parameter out.
 func synthValue(name, typ, dir string) (any, bool) {
 	switch name {
@@ -306,7 +307,7 @@ func synthValue(name, typ, dir string) (any, bool) {
 	case "package", "package_name", "packageName", "dev_class", "new_package", "context_package":
 		return "$TMP", true
 	case "transport":
-		return "TR-EXAMPLE", true
+		return "TRXK900104", true
 	case "mode":
 		return "upsert", true
 	case "name", "object_name", "objectName", "name1", "name2", "source_name", "oldName",
@@ -434,7 +435,7 @@ func synthBag(dir string) map[string]any {
 			bag[n] = v
 		}
 	}
-	bag["transports"] = "TR-EXAMPLE"
+	bag["transports"] = "TRXK900104"
 	bag["objects"] = []any{map[string]any{"object_type": "PROG", "object_name": "ZDEMO_REPORT", "pgmid": "R3TR", "type": "PROG", "name": "ZDEMO_REPORT"}}
 	bag["texts"] = []any{map[string]any{"key": "001", "text": "Demo"}}
 	return bag

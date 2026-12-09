@@ -45,6 +45,11 @@ The workload has to come from elsewhere: a session cannot catch itself.`,
 		user, _ := cmd.Flags().GetString("user")
 		call, _ := cmd.Flags().GetBool("call")
 
+		// Recording a unit is debugging: an anchor breakpoint, a listener and
+		// stepping through somebody's session.
+		if err := cliDebugGateCmd(cmd, "TraceUnit"); err != nil {
+			return err
+		}
 		// --call runs the object; waiting for someone else to run it does not.
 		if call {
 			if err := rfcWriteGate(cmd, "TraceCall"); err != nil {

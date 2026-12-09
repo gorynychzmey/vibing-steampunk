@@ -164,7 +164,7 @@ func TestCLITransportableEditsReachSourceWriteWithSafePrecedence(t *testing.T) {
 	}
 
 	writeNamedConfig(false, nil)
-	if err := runSourceWrite("source", "write", "PROG", "ZDEMO_FLAG", "--transport", "TR-EXAMPLE"); err == nil {
+	if err := runSourceWrite("source", "write", "PROG", "ZDEMO_FLAG", "--transport", "TRXK900104"); err == nil {
 		t.Fatal("default-system source write unexpectedly succeeded against fake ADT")
 	}
 	if requestCount() == 0 {
@@ -172,14 +172,14 @@ func TestCLITransportableEditsReachSourceWriteWithSafePrecedence(t *testing.T) {
 	}
 
 	t.Setenv("SAP_ALLOW_TRANSPORTABLE_EDITS", "false")
-	if err := runSourceWrite("-s", "named", "source", "write", "PROG", "ZDEMO_ENV", "--transport", "TR-EXAMPLE"); err == nil {
+	if err := runSourceWrite("-s", "named", "source", "write", "PROG", "ZDEMO_ENV", "--transport", "TRXK900104"); err == nil {
 		t.Fatal("named-system source write unexpectedly succeeded against fake ADT")
 	}
 	if requestCount() != 0 {
 		t.Fatal("SAP_ALLOW_TRANSPORTABLE_EDITS=false did not override named-system true before network I/O")
 	}
 
-	if err := runSourceWrite("-s", "named", "source", "write", "PROG", "ZDEMO_TRUE", "--transport", "TR-EXAMPLE", "--allow-transportable-edits=true"); err == nil {
+	if err := runSourceWrite("-s", "named", "source", "write", "PROG", "ZDEMO_TRUE", "--transport", "TRXK900104", "--allow-transportable-edits=true"); err == nil {
 		t.Fatal("explicit true source write unexpectedly succeeded against fake ADT")
 	}
 	if requestCount() == 0 {
@@ -187,7 +187,7 @@ func TestCLITransportableEditsReachSourceWriteWithSafePrecedence(t *testing.T) {
 	}
 
 	t.Setenv("SAP_ALLOW_TRANSPORTABLE_EDITS", "true")
-	if err := runSourceWrite("-s", "named", "source", "write", "PROG", "ZDEMO_FALSE", "--transport", "TR-EXAMPLE", "--allow-transportable-edits=false"); err == nil {
+	if err := runSourceWrite("-s", "named", "source", "write", "PROG", "ZDEMO_FALSE", "--transport", "TRXK900104", "--allow-transportable-edits=false"); err == nil {
 		t.Fatal("explicit false source write unexpectedly succeeded against fake ADT")
 	}
 	if requestCount() != 0 {
@@ -195,7 +195,7 @@ func TestCLITransportableEditsReachSourceWriteWithSafePrecedence(t *testing.T) {
 	}
 
 	writeNamedConfig(true, nil)
-	if err := runSourceWrite("source", "write", "PROG", "ZDEMO_READ_ONLY", "--transport", "TR-EXAMPLE"); err == nil {
+	if err := runSourceWrite("source", "write", "PROG", "ZDEMO_READ_ONLY", "--transport", "TRXK900104"); err == nil {
 		t.Fatal("read-only source write unexpectedly succeeded")
 	}
 	if requestCount() != 0 {
@@ -210,7 +210,7 @@ func TestCLITransportableEditsReachSourceWriteWithSafePrecedence(t *testing.T) {
 	mu.Lock()
 	existingPackage = "ZPROD"
 	mu.Unlock()
-	err = runSourceWrite("source", "write", "PROG", "ZDEMO_PACKAGE", "--transport", "TR-EXAMPLE")
+	err = runSourceWrite("source", "write", "PROG", "ZDEMO_PACKAGE", "--transport", "TRXK900104")
 	mu.Lock()
 	existingPackage = ""
 	seen := append([]string(nil), requests...)
@@ -231,7 +231,7 @@ func TestCLITransportableEditsReachSourceWriteWithSafePrecedence(t *testing.T) {
 	t.Setenv("SAP_USER", "TESTUSER")
 	t.Setenv("SAP_PASSWORD", "secret")
 	t.Setenv("SAP_ALLOW_TRANSPORTABLE_EDITS", "true")
-	if err := runSourceWrite("source", "write", "PROG", "ZDEMO_ENV_ONLY", "--transport", "TR-EXAMPLE"); err == nil {
+	if err := runSourceWrite("source", "write", "PROG", "ZDEMO_ENV_ONLY", "--transport", "TRXK900104"); err == nil {
 		t.Fatal("environment-only source write unexpectedly succeeded against fake ADT")
 	}
 	if requestCount() == 0 {
@@ -239,7 +239,7 @@ func TestCLITransportableEditsReachSourceWriteWithSafePrecedence(t *testing.T) {
 	}
 
 	t.Setenv("SAP_ALLOW_TRANSPORTABLE_EDITS", "not-a-bool")
-	if err := runSourceWrite("source", "write", "PROG", "ZDEMO_INVALID", "--transport", "TR-EXAMPLE"); err == nil || !strings.Contains(err.Error(), "SAP_ALLOW_TRANSPORTABLE_EDITS must be true or false") {
+	if err := runSourceWrite("source", "write", "PROG", "ZDEMO_INVALID", "--transport", "TRXK900104"); err == nil || !strings.Contains(err.Error(), "SAP_ALLOW_TRANSPORTABLE_EDITS must be true or false") {
 		t.Fatalf("invalid environment value was not rejected clearly: %v", err)
 	}
 	if requestCount() != 0 {
@@ -271,7 +271,7 @@ var envOnlyCLIVars = []string{
 
 // restoreCommandFlags snapshots every flag on the global command tree and
 // restores it when the test ends. Executing rootCmd parses into those globals,
-// so without this a `--transport TR-EXAMPLE` from one test is still set on
+// so without this a `--transport TRXK900104` from one test is still set on
 // sourceWriteCmd when a later test calls runSourceWrite directly.
 func restoreCommandFlags(t *testing.T) {
 	t.Helper()
@@ -395,10 +395,10 @@ func runEnvOnlyCLI(t *testing.T, env map[string]string, args ...string) (int, er
 func TestEnvOnlyTransportableEditHonoursAllowedTransports(t *testing.T) {
 	env := map[string]string{
 		"SAP_ALLOW_TRANSPORTABLE_EDITS": "true",
-		"SAP_ALLOWED_TRANSPORTS":        "TR-EXAMPLE",
+		"SAP_ALLOWED_TRANSPORTS":        "TRXK900104",
 	}
 
-	requests, err := runEnvOnlyCLI(t, env, "source", "write", "PROG", "ZDEMO_OUT", "--transport", "TR-OTHER")
+	requests, err := runEnvOnlyCLI(t, env, "source", "write", "PROG", "ZDEMO_OUT", "--transport", "TRXK900117")
 	if err == nil || !strings.Contains(err.Error(), "allowed transports") {
 		t.Fatalf("a transport outside SAP_ALLOWED_TRANSPORTS must be refused, got %v", err)
 	}
@@ -406,7 +406,7 @@ func TestEnvOnlyTransportableEditHonoursAllowedTransports(t *testing.T) {
 		t.Fatalf("the refused write reached the server (%d requests)", requests)
 	}
 
-	requests, err = runEnvOnlyCLI(t, env, "source", "write", "PROG", "ZDEMO_IN", "--transport", "TR-EXAMPLE")
+	requests, err = runEnvOnlyCLI(t, env, "source", "write", "PROG", "ZDEMO_IN", "--transport", "TRXK900104")
 	if err == nil {
 		t.Fatal("source write unexpectedly succeeded against fake ADT")
 	}
@@ -418,7 +418,7 @@ func TestEnvOnlyTransportableEditHonoursAllowedTransports(t *testing.T) {
 	env["SAP_TRANSPORT_READ_ONLY"] = "true"
 	env["SAP_TRANSPORT_CHOICE"] = "off"
 	lastClient = nil
-	if _, err := runEnvOnlyCLI(t, env, "source", "write", "PROG", "ZDEMO_IN", "--transport", "TR-EXAMPLE"); err == nil {
+	if _, err := runEnvOnlyCLI(t, env, "source", "write", "PROG", "ZDEMO_IN", "--transport", "TRXK900104"); err == nil {
 		t.Fatal("source write unexpectedly succeeded against fake ADT")
 	}
 	if lastClient == nil || lastClient.Safety() == nil {
@@ -438,5 +438,23 @@ func TestEnvOnlyConfigHonoursBlockFreeSQL(t *testing.T) {
 	}
 	if requests != 0 {
 		t.Fatalf("SAP_BLOCK_FREE_SQL=true did not stop the query before network I/O (%d requests): %v", requests, err)
+	}
+}
+
+// `vsp transport get` refuses a request number with path syntax before any
+// request, even when it starts with an allowed prefix.
+func TestCLITransportGetRefusesMalformedNumber(t *testing.T) {
+	env := map[string]string{
+		"SAP_ENABLE_TRANSPORTS":  "true",
+		"SAP_ALLOWED_TRANSPORTS": "A4HK*",
+	}
+	for _, n := range []string{"A4HK900001/../B5XK900002", "A4HK900001%2F..%2FB5XK900002", "A4HK900001?x=y"} {
+		requests, err := runEnvOnlyCLI(t, env, "transport", "get", n)
+		if err == nil || !strings.Contains(err.Error(), "is not <SID>K") {
+			t.Errorf("transport get %q: want a format refusal, got %v", n, err)
+		}
+		if requests != 0 {
+			t.Errorf("transport get %q reached the server (%d requests)", n, requests)
+		}
 	}
 }

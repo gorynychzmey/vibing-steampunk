@@ -148,6 +148,16 @@ func (c *Client) ExecuteABAP(ctx context.Context, code string, opts *ExecuteABAP
 	if opts.ProgramPrefix == "" {
 		opts.ProgramPrefix = "ZTEMP_EXEC_"
 	}
+	// The code runs as a unit test: the test-run gate (T, and U for a
+	// dangerous or critical risk level) is checked before the temporary
+	// program is created, not after.
+	if err := c.checkUnitTestRisk(&UnitTestRunFlags{
+		Harmless:  true,
+		Dangerous: strings.ToLower(opts.RiskLevel) == "dangerous",
+		Critical:  strings.ToLower(opts.RiskLevel) == "critical",
+	}, "ExecuteABAP"); err != nil {
+		return nil, err
+	}
 
 	result := &ExecuteABAPResult{
 		Output: []string{},

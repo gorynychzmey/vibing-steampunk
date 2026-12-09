@@ -108,6 +108,9 @@ func runDebug(cmd *cobra.Command, args []string) error {
 	if err != nil {
 		return err
 	}
+	if err := cliDebugGate(params, "Debug"); err != nil {
+		return err
+	}
 
 	// Get user for debugging
 	user := debugUser

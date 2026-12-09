@@ -57,8 +57,10 @@ records how things got the way they are.
   - Sources map to objects through `adt.ParseABAPFile`. Frames map back
     through the files that have breakpoints, then a `sourceRoot` scan. Any
     other frame becomes a DAP source reference whose text is read from SAP.
-  - It is CLI-only, not an MCP tool. On a read-only system it debugs but
-    refuses `setVariable`, the same rule as `vsp debug ui` and the REPL.
+  - It is CLI-only, not an MCP tool. On a read-only system it opens a
+    session only when debugging is granted (`SAP_ALLOWED_OPS` / `--allowed-ops`
+    with `B`), and still refuses `setVariable`, the same rule as `vsp debug ui`
+    and the REPL.
   - A disconnect, the end of the stream, or a signal each clear the
     breakpoints, release the debuggee and delete the listener.
   - Tests use a fake ADT debugger (`internal/dap/fake_test.go`) shaped after

@@ -104,7 +104,7 @@ func TestLockWindow_DeleteEndsTheWindow(t *testing.T) {
 // that is never closed has to age out rather than suppress the ping forever.
 func TestLockWindow_StaleEntriesExpire(t *testing.T) {
 	c := &Client{}
-	c.noteLockOpened("LEAKED")
+	c.noteLockOpened("LEAKED", "")
 	if !c.lockOutstanding() {
 		t.Fatal("a just-opened lock must count as outstanding")
 	}
@@ -128,7 +128,7 @@ func TestLockWindow_IsConcurrencySafe(t *testing.T) {
 		go func(n int) {
 			defer wg.Done()
 			h := string(rune('A' + n%26))
-			c.noteLockOpened(h)
+			c.noteLockOpened(h, "")
 			_ = c.lockOutstanding()
 			c.noteLockClosed(h)
 		}(i)

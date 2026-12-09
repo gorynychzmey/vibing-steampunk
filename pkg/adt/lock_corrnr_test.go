@@ -21,7 +21,7 @@ func TestLockObject_EmitsCorrNr(t *testing.T) {
 		transport []string
 		want      string
 	}{
-		{"with transport", []string{"TR-EXAMPLE"}, "TR-EXAMPLE"},
+		{"with transport", []string{"TRXK900104"}, "TRXK900104"},
 		{"empty transport", []string{""}, ""},
 		{"no transport argument", nil, ""},
 	} {
@@ -95,10 +95,10 @@ func TestSetDescription_PassesTransportToLock(t *testing.T) {
 		}
 	}}
 
-	if _, err := transportableEditClient(rec).SetDescription(context.Background(), "PROG", "ZDEMO", "", "New", "TR-EXAMPLE"); err != nil {
+	if _, err := transportableEditClient(rec).SetDescription(context.Background(), "PROG", "ZDEMO", "", "New", "TRXK900104"); err != nil {
 		t.Fatalf("SetDescription failed: %v", err)
 	}
-	assertLockCarried(t, rec.locks, "TR-EXAMPLE")
+	assertLockCarried(t, rec.locks, "TRXK900104")
 }
 
 // TestWriteTextPool_PassesTransportToLock is the same pin for the text pool
@@ -120,11 +120,11 @@ func TestWriteTextPool_PassesTransportToLock(t *testing.T) {
 
 	texts := map[string]map[string]string{"I": {"001": "New"}}
 	_, err := transportableEditClient(rec).WriteTextPool(context.Background(),
-		TextPoolTarget{Type: "CLAS", Name: "ZCL_DEMO"}, "EN", texts, "TR-EXAMPLE", TextPoolOptions{})
+		TextPoolTarget{Type: "CLAS", Name: "ZCL_DEMO"}, "EN", texts, "TRXK900104", TextPoolOptions{})
 	if err != nil {
 		t.Fatalf("WriteTextPool failed: %v", err)
 	}
-	assertLockCarried(t, rec.locks, "TR-EXAMPLE")
+	assertLockCarried(t, rec.locks, "TRXK900104")
 }
 
 func TestTransportChoice_LockCorrNr(t *testing.T) {
@@ -134,12 +134,12 @@ func TestTransportChoice_LockCorrNr(t *testing.T) {
 		supplied string
 		want     string
 	}{
-		{"supplied wins over the plan", &TransportChoice{Transport: "TR-PLANNED"}, "TR-NAMED", "TR-NAMED"},
+		{"supplied wins over the plan", &TransportChoice{Transport: "TRXK900118"}, "TRXK900116", "TRXK900116"},
 		{"no plan, nothing supplied", nil, "", ""},
-		{"no plan, supplied", nil, "TR-NAMED", "TR-NAMED"},
-		{"plan chose a request", &TransportChoice{Transport: "TR-PLANNED"}, "", "TR-PLANNED"},
+		{"no plan, supplied", nil, "TRXK900116", "TRXK900116"},
+		{"plan chose a request", &TransportChoice{Transport: "TRXK900118"}, "", "TRXK900118"},
 		{"plan chose nothing", &TransportChoice{Reason: "left to SAP"}, "", ""},
-		{"plan failed to create one", &TransportChoice{Transport: "TR-PLANNED", Err: errTransportCreate}, "", ""},
+		{"plan failed to create one", &TransportChoice{Transport: "TRXK900118", Err: errTransportCreate}, "", ""},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			if got := tc.plan.lockCorrNr(tc.supplied); got != tc.want {
@@ -156,7 +156,7 @@ func TestTransportChoice_LockCorrNr(t *testing.T) {
 func TestSetDescription_PlannedTransportGoesOnLock(t *testing.T) {
 	const check = `<?xml version="1.0"?><asx:abap xmlns:asx="http://www.sap.com/abapxml"><asx:values><DATA>` +
 		`<OBJECTNAME>ZDEMO</OBJECTNAME><DEVCLASS>ZDEMO</DEVCLASS><RECORDING>X</RECORDING><REQUESTS><CTS_REQUEST><REQ_HEADER>` +
-		`<TRKORR>TR-EXAMPLE</TRKORR><TRSTATUS>D</TRSTATUS><AS4TEXT>feature</AS4TEXT></REQ_HEADER></CTS_REQUEST></REQUESTS></DATA></asx:values></asx:abap>`
+		`<TRKORR>TRXK900104</TRKORR><TRSTATUS>D</TRSTATUS><AS4TEXT>feature</AS4TEXT></REQ_HEADER></CTS_REQUEST></REQUESTS></DATA></asx:values></asx:abap>`
 	rec := &lockQueryRecorder{respond: func(r *http.Request) (int, string) {
 		switch {
 		case r.URL.Query().Get("_action") == "LOCK":
@@ -174,9 +174,9 @@ func TestSetDescription_PlannedTransportGoesOnLock(t *testing.T) {
 	if err != nil {
 		t.Fatalf("SetDescription failed: %v", err)
 	}
-	assertLockCarried(t, rec.locks, "TR-EXAMPLE")
-	if res.Transport != "TR-EXAMPLE" {
-		t.Errorf("write went under %q, want the planned TR-EXAMPLE", res.Transport)
+	assertLockCarried(t, rec.locks, "TRXK900104")
+	if res.Transport != "TRXK900104" {
+		t.Errorf("write went under %q, want the planned TRXK900104", res.Transport)
 	}
 }
 
@@ -191,7 +191,7 @@ func TestLockObject_RefusesADisallowedTransportBeforeTheLock(t *testing.T) {
 		{"transportable edits disabled", func(s *SafetyConfig) { s.AllowTransportableEdits = false }},
 		{"transport not in the allowlist", func(s *SafetyConfig) {
 			s.AllowTransportableEdits = true
-			s.AllowedTransports = []string{"TR-ALLOWED*"}
+			s.AllowedTransports = []string{"TRXK900102*"}
 		}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -200,7 +200,7 @@ func TestLockObject_RefusesADisallowedTransportBeforeTheLock(t *testing.T) {
 			tc.safety(&safety)
 			cfg := NewConfig("https://sap.example.com:44300", "user", "pass", WithSafety(safety))
 			c := NewClientWithTransport(cfg, NewTransportWithClient(cfg, rec))
-			if _, err := c.LockObject(context.Background(), "/sap/bc/adt/oo/classes/zcl_demo", "MODIFY", "TR-EXAMPLE"); err == nil {
+			if _, err := c.LockObject(context.Background(), "/sap/bc/adt/oo/classes/zcl_demo", "MODIFY", "TRXK900104"); err == nil {
 				t.Error("LockObject accepted a transport the configuration disallows")
 			}
 			if len(rec.locks) != 0 {

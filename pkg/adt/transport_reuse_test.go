@@ -8,7 +8,7 @@ import "testing"
 func TestResolveWriteTransport(t *testing.T) {
 	const (
 		suppliedTR = "TRXX900100" // synthetic transport ids (not real system values)
-		lockTR     = "TRXX900999"
+		lockTR     = "TRXK900999"
 	)
 
 	tests := []struct {

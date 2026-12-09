@@ -40,28 +40,31 @@ func (c *Client) LockObject(ctx context.Context, objectURL string, accessMode st
 	if len(corrNr) > 0 {
 		transport = corrNr[0]
 	}
-	// Safety check - only a READ lock is safe. Every other mode (MODIFY, the
-	// empty default which becomes MODIFY, or anything else SAP may accept) is
-	// checked as a lock, and refused under --read-only: a write lock serves
-	// no write there and only leaves an ENQUEUE entry in SM12. The mode is
-	// compared case-insensitively.
+	// Every lock mode is a lock: the operation list (L), the object reference
+	// and the package allowlist apply to READ as much as to MODIFY, because a
+	// shared lock on someone else's object still blocks their editor. Only
+	// --read-only tells the modes apart: a write lock serves no write there
+	// and only leaves an ENQUEUE entry in SM12, so only READ is allowed. The
+	// mode is compared case-insensitively. The transport goes out on the
+	// LOCK, so the transport policy is checked here, before SAP sees it, and
+	// not only in the write that follows.
 	accessMode = strings.ToUpper(strings.TrimSpace(accessMode))
-	if accessMode != "READ" {
-		if err := c.checkSafety(OpLock, "LockObject"); err != nil {
-			return nil, err
-		}
-		if c.config.Safety.ReadOnly && !c.config.Safety.DryRun {
-			mode := accessMode
-			if mode == "" {
-				mode = "MODIFY"
-			}
-			return nil, fmt.Errorf("operation 'LockObject' (%s) is blocked: read-only mode enabled (only READ locks are allowed)", mode)
-		}
+	if err := c.checkSafety(OpLock, "LockObject"); err != nil {
+		return nil, err
 	}
-
-	// The transport goes out on the LOCK, so the transport policy is checked
-	// here, before SAP sees it, and not only in the write that follows.
-	if err := c.checkTransportableEdit(transport, "LockObject"); err != nil {
+	if accessMode != "READ" && c.config.Safety.ReadOnly && !c.config.Safety.DryRun {
+		mode := accessMode
+		if mode == "" {
+			mode = "MODIFY"
+		}
+		return nil, fmt.Errorf("operation 'LockObject' (%s) is blocked: read-only mode enabled (only READ locks are allowed)", mode)
+	}
+	if err := c.checkMutation(ctx, MutationContext{
+		Op:        OpLock,
+		OpName:    "LockObject",
+		ObjectURL: objectURL,
+		Transport: transport,
+	}); err != nil {
 		return nil, err
 	}
 
@@ -124,7 +127,7 @@ func (c *Client) LockObject(ctx context.Context, objectURL string, accessMode st
 			objectURL, result.ModificationSupport)
 	}
 
-	c.noteLockOpened(result.LockHandle)
+	c.noteLockOpened(result.LockHandle, objectURL)
 
 	return result, nil
 }
@@ -195,6 +198,16 @@ func lockExceptionError(data []byte) error {
 
 // UnlockObject releases an edit lock on an ABAP object.
 func (c *Client) UnlockObject(ctx context.Context, objectURL string, lockHandle string) error {
+	// An unlock is a lock operation (L) on a plainly named object. It takes no
+	// package lookup: it releases what a LOCK, which had one, took, and a
+	// lookup here could fail and strand that lock.
+	if err := ValidateObjectURL(objectURL); err != nil {
+		return fmt.Errorf("operation 'UnlockObject': %w", err)
+	}
+	if err := c.checkSafety(OpLock, "UnlockObject"); err != nil {
+		return err
+	}
+
 	params := url.Values{}
 	params.Set("_action", "UNLOCK")
 	params.Set("lockHandle", lockHandle)

@@ -348,7 +348,7 @@ func TestCookieFileReauth_RefusesWhileLockWindowOpen(t *testing.T) {
 	client := NewClient(server.URL, "", "", WithCookies(cookies), WithReauthFunc(reauth), WithReadOnlyReauth())
 	client.SetCookies(map[string]string{"SAP_SESSION": "A"})
 
-	client.noteLockOpened("LOCK-HANDLE")
+	client.noteLockOpened("LOCK-HANDLE", "")
 	_, err = client.transport.Request(context.Background(), "/read", &RequestOptions{Method: http.MethodGet})
 	if err == nil || !strings.Contains(err.Error(), "lock is open") {
 		t.Fatalf("read error = %v, want refusal while a lock is open", err)
@@ -475,7 +475,7 @@ func TestCookieFileReauth_ExpiredUnlockReleasesTheLockWindow(t *testing.T) {
 	}
 	client := NewClient(server.URL, "", "", WithCookies(cookies), WithReauthFunc(reauth), WithReadOnlyReauth())
 	client.SetCookies(map[string]string{"SAP_SESSION": "A"})
-	client.noteLockOpened("LOCK-HANDLE")
+	client.noteLockOpened("LOCK-HANDLE", "")
 
 	_, err = client.transport.Request(context.Background(), "/read", &RequestOptions{Method: http.MethodGet})
 	var apiErr *APIError

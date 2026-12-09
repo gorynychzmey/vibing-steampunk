@@ -6,6 +6,7 @@ import (
 	"encoding/xml"
 	"fmt"
 	"net/http"
+	"net/url"
 	"os"
 	"regexp"
 	"sort"
@@ -174,15 +175,20 @@ type InactiveObjectRecord struct {
 // objectURL is the ADT URL of the object (e.g., "/sap/bc/adt/programs/programs/ZTEST")
 // objectName is the technical name (e.g., "ZTEST")
 func (c *Client) Activate(ctx context.Context, objectURL string, objectName string) (*ActivationResult, error) {
-	// Safety check
-	if err := c.checkSafety(OpActivate, "Activate"); err != nil {
+	// Safety check: the operation, the reference and the package of what is
+	// activated.
+	if err := c.checkMutation(ctx, MutationContext{
+		Op:        OpActivate,
+		OpName:    "Activate",
+		ObjectURL: activationCheckURL(objectURL),
+	}); err != nil {
 		return nil, err
 	}
 
 	body := fmt.Sprintf(`<?xml version="1.0" encoding="UTF-8"?>
 <adtcore:objectReferences xmlns:adtcore="http://www.sap.com/adt/core">
   <adtcore:objectReference adtcore:uri="%s" adtcore:name="%s"/>
-</adtcore:objectReferences>`, objectURL, objectName)
+</adtcore:objectReferences>`, escapeXMLAttr(objectURL), escapeXMLAttr(objectName))
 
 	resp, err := c.transport.Request(ctx, "/sap/bc/adt/activation?method=activate&preauditRequested=true", &RequestOptions{
 		Method:      http.MethodPost,
@@ -198,6 +204,17 @@ func (c *Client) Activate(ctx context.Context, objectURL string, objectName stri
 		return result, err
 	}
 	return c.activateWithInactiveParts(ctx, objectURL, objectName, result)
+}
+
+// activationCheckURL is the part of an activation reference the gate checks.
+// The reference goes into the activation document, not into a request path,
+// and SAP's own URIs may carry a position or a part after '#'
+// (.../source/main#start=12): that names a place in the object, not another
+// object, so it is left out of the check. Everything before it is checked
+// in full.
+func activationCheckURL(uri string) string {
+	base, _, _ := strings.Cut(uri, "#")
+	return base
 }
 
 // refusedWithoutReason is a refusal with nothing in it: no message, no
@@ -527,6 +544,16 @@ func (c *Client) ActivateMultiple(ctx context.Context, objects []ObjectRef) (*Ac
 	if err := c.checkSafety(OpActivate, "ActivateMultiple"); err != nil {
 		return nil, err
 	}
+	// Every object is checked before anything is sent.
+	for _, obj := range objects {
+		if err := c.checkMutation(ctx, MutationContext{
+			Op:        OpActivate,
+			OpName:    "ActivateMultiple",
+			ObjectURL: activationCheckURL(obj.URI),
+		}); err != nil {
+			return nil, err
+		}
+	}
 	if len(objects) == 0 {
 		return &ActivationResult{Success: true, Messages: []ActivationResultMessage{}, Inactive: []InactiveObject{}}, nil
 	}
@@ -539,7 +566,7 @@ func (c *Client) ActivateMultiple(ctx context.Context, objects []ObjectRef) (*Ac
 	sb.WriteString("<adtcore:objectReferences xmlns:adtcore=\"http://www.sap.com/adt/core\">\n")
 	for _, obj := range objects {
 		sb.WriteString(fmt.Sprintf("  <adtcore:objectReference adtcore:uri=\"%s\" adtcore:name=\"%s\"/>\n",
-			obj.URI, obj.Name))
+			escapeXMLAttr(obj.URI), escapeXMLAttr(obj.Name)))
 	}
 	sb.WriteString("</adtcore:objectReferences>")
 
@@ -603,6 +630,14 @@ func (c *Client) ActivatePackage(ctx context.Context, packageName string, maxObj
 	// Safety check
 	if err := c.checkSafety(OpActivate, "ActivatePackage"); err != nil {
 		return nil, err
+	}
+	// A named package is checked here; each object activated is checked
+	// again by Activate, which covers the empty name (all of the user's
+	// inactive objects).
+	if packageName != "" {
+		if err := c.checkPackageSafety(packageName); err != nil {
+			return nil, err
+		}
 	}
 
 	// Get all inactive objects
@@ -786,14 +821,24 @@ func DefaultUnitTestFlags() UnitTestRunFlags {
 	}
 }
 
-// checkUnitTestRisk refuses a test run that includes test classes declared
-// RISK LEVEL DANGEROUS or CRITICAL under --read-only: such tests may change
-// persistent data or system settings, which is what the level says. Every
-// path that posts an ABAP Unit run (RunUnitTests, GetCodeCoverage) calls it.
-// Harmless runs are unchanged.
+// checkUnitTestRisk is the gate of every path that posts an ABAP Unit run
+// (RunUnitTests, GetCodeCoverage, and through them health analysis, traces
+// with tests, DSL and Lua runs). A run executes code on the system, so it is
+// a test operation (T), which --read-only refuses. Test classes declared
+// RISK LEVEL DANGEROUS or CRITICAL may change persistent data or system
+// settings -- that is what the level says -- so including them also needs
+// the right to change the system (U).
 func (c *Client) checkUnitTestRisk(flags *UnitTestRunFlags, opName string) error {
-	if flags != nil && (flags.Dangerous || flags.Critical) && c.config.Safety.ReadOnly && !c.config.Safety.DryRun {
-		return fmt.Errorf("operation '%s' with dangerous or critical tests is blocked: read-only mode enabled (run without include_dangerous)", opName)
+	if err := c.checkSafety(OpTest, opName); err != nil {
+		return err
+	}
+	if flags != nil && (flags.Dangerous || flags.Critical) {
+		if c.config.Safety.ReadOnly {
+			return fmt.Errorf("operation '%s' with dangerous or critical tests is blocked: read-only mode enabled (run without include_dangerous)", opName)
+		}
+		if err := c.checkSafety(OpUpdate, opName+" (dangerous or critical tests)"); err != nil {
+			return fmt.Errorf("%w: such tests may change data; run without include_dangerous", err)
+		}
 	}
 	return nil
 }
@@ -1204,6 +1249,10 @@ func parseATCCustomizing(data []byte) (*ATCCustomizing, error) {
 // GetATCCheckVariant retrieves the worklist ID for a check variant.
 // If variant is empty, uses the system default check variant.
 func (c *Client) GetATCCheckVariant(ctx context.Context, variant string) (string, error) {
+	// Creating the worklist is the first step of an ATC run.
+	if err := c.checkSafety(OpTest, "GetATCCheckVariant"); err != nil {
+		return "", err
+	}
 	if variant == "" {
 		// Get the default system check variant from customizing
 		cust, err := c.GetATCCustomizing(ctx)
@@ -1221,7 +1270,7 @@ func (c *Client) GetATCCheckVariant(ctx context.Context, variant string) (string
 		}
 	}
 
-	resp, err := c.transport.Request(ctx, fmt.Sprintf("/sap/bc/adt/atc/worklists?checkVariant=%s", variant), &RequestOptions{
+	resp, err := c.transport.Request(ctx, "/sap/bc/adt/atc/worklists?checkVariant="+url.QueryEscape(variant), &RequestOptions{
 		Method: http.MethodPost,
 		Accept: "text/plain",
 	})
@@ -1236,6 +1285,11 @@ func (c *Client) GetATCCheckVariant(ctx context.Context, variant string) (string
 // worklistID is from GetATCCheckVariant, objectURL is the ADT URL of the object.
 // maxResults limits the number of findings returned (default 100).
 func (c *Client) CreateATCRun(ctx context.Context, worklistID string, objectURL string, maxResults int) (*ATCRunResult, error) {
+	// An ATC run starts checks on the system and stores their findings: a
+	// check run (T), refused under --read-only.
+	if err := c.checkSafety(OpTest, "CreateATCRun"); err != nil {
+		return nil, err
+	}
 	if maxResults <= 0 {
 		maxResults = 100
 	}
@@ -1251,7 +1305,7 @@ func (c *Client) CreateATCRun(ctx context.Context, worklistID string, objectURL 
 	</objectSets>
 </atc:run>`, maxResults, objectURL)
 
-	resp, err := c.transport.Request(ctx, fmt.Sprintf("/sap/bc/adt/atc/runs?worklistId=%s", worklistID), &RequestOptions{
+	resp, err := c.transport.Request(ctx, "/sap/bc/adt/atc/runs?worklistId="+url.QueryEscape(worklistID), &RequestOptions{
 		Method:      http.MethodPost,
 		Body:        []byte(body),
 		ContentType: "application/xml",
@@ -1437,6 +1491,10 @@ func parseATCWorklist(data []byte) (*ATCWorklist, error) {
 // It combines GetATCCheckVariant, CreateATCRun, and GetATCWorklist into a single call.
 // variant can be empty to use the system default.
 func (c *Client) RunATCCheck(ctx context.Context, objectURL string, variant string, maxResults int) (*ATCWorklist, error) {
+	// Refused before the worklist is created.
+	if err := c.checkSafety(OpTest, "RunATCCheck"); err != nil {
+		return nil, err
+	}
 	// Get worklist ID for the variant
 	worklistID, err := c.GetATCCheckVariant(ctx, variant)
 	if err != nil {

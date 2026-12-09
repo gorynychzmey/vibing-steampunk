@@ -96,7 +96,7 @@ func TestExtensionAsyncTaskIsReportedByGetAsyncResult(t *testing.T) {
 	release := make(chan struct{})
 	id, err := probe.env.StartAsync("probe_job", func(context.Context) (any, error) {
 		<-release
-		return map[string]string{"imported": "TR-1"}, nil
+		return map[string]string{"imported": "TRXK900101"}, nil
 	})
 	if err != nil || !strings.HasPrefix(id, "probe_job_") {
 		t.Fatalf("StartAsync = %q, %v", id, err)
@@ -107,7 +107,7 @@ func TestExtensionAsyncTaskIsReportedByGetAsyncResult(t *testing.T) {
 	}
 	close(release)
 	done := resultText(mustCall(t, s.handleGetAsyncResult, map[string]any{"task_id": id, "wait": true}))
-	if !strings.Contains(done, "completed") || !strings.Contains(done, "TR-1") {
+	if !strings.Contains(done, "completed") || !strings.Contains(done, "TRXK900101") {
 		t.Errorf("after it finished: %s", done)
 	}
 

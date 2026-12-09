@@ -319,6 +319,13 @@ type TraceExecutionOptions struct {
 func (c *Client) TraceExecution(ctx context.Context, opts *TraceExecutionOptions) (*TraceExecutionResult, error) {
 	result := &TraceExecutionResult{}
 
+	// A trace that runs tests is a test run: refused before anything else.
+	if opts.RunTests && opts.TestObjectURI != "" {
+		if err := c.checkUnitTestRisk(nil, "TraceExecution"); err != nil {
+			return nil, err
+		}
+	}
+
 	// Step 1: Build static call graph (callees - what gets called from the
 	// starting point). One hop, from the cross-reference tables: the recursive
 	// resource this used to ask does not exist, and the comparison below only

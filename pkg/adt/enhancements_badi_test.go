@@ -270,13 +270,13 @@ func TestCreateBadiImplementation_UndoNamesTheRequestEntry(t *testing.T) {
 	c.config.Safety.AllowTransportableEdits = true
 	c.config.Safety.TransportChoice = "off"
 	_, err := c.CreateBadiImplementation(context.Background(), BadiImplementationOptions{
-		Name: "zenh_demo", Description: "Demo", Package: "ZPKG", Transport: "TR-EXAMPLE", Spot: "badi_x", ImplementingClass: "zcl_x",
+		Name: "zenh_demo", Description: "Demo", Package: "ZPKG", Transport: "TRXK900104", Spot: "badi_x", ImplementingClass: "zcl_x",
 	})
 	var pce *PartialCreateError
 	if !errors.As(err, &pce) || !pce.CleanupOK {
 		t.Fatalf("err = %v, want the container deleted", err)
 	}
-	if len(pce.ManualSteps) != 1 || !strings.Contains(pce.ManualSteps[0], "TR-EXAMPLE keeps an entry R3TR ENHO ZENH_DEMO") {
+	if len(pce.ManualSteps) != 1 || !strings.Contains(pce.ManualSteps[0], "TRXK900104 keeps an entry R3TR ENHO ZENH_DEMO") {
 		t.Errorf("manual steps = %v", pce.ManualSteps)
 	}
 }

@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"os"
+	"strings"
 
 	"github.com/spf13/cobra"
 
@@ -29,7 +30,19 @@ reached through ZADT_VSP's function bridge, since ADT has no such resource.
 		if into == "" {
 			return fmt.Errorf("--into <TARGET> is required")
 		}
-		client, ws, closeWS, err := transportBridge(cmd)
+		client, ws, closeWS, err := transportBridge(cmd, func(c *adt.Client) error {
+			for _, n := range append(append([]string{}, args...), into) {
+				if err := c.Safety().CheckTransport(strings.ToUpper(strings.TrimSpace(n)), "MergeTransports", true); err != nil {
+					return err
+				}
+			}
+			for _, src := range args {
+				if err := c.CheckRequestObjectPackages(context.Background(), "MergeTransports", strings.ToUpper(strings.TrimSpace(src))); err != nil {
+					return err
+				}
+			}
+			return nil
+		})
 		if err != nil {
 			return err
 		}
@@ -84,7 +97,7 @@ not QAS.100). Nothing is released unless --release is given.
 		if opts.Target == "" {
 			return fmt.Errorf("--target <SYSTEM|/GROUP/> is required")
 		}
-		client, ws, closeWS, err := transportBridge(cmd)
+		client, ws, closeWS, err := transportBridge(cmd, nil)
 		if err != nil {
 			return err
 		}
@@ -132,7 +145,9 @@ that holds it. The object is R3TR unless a PGMID is given.
 		if from == "" || to == "" {
 			return fmt.Errorf("--from and --to are required")
 		}
-		client, ws, closeWS, err := transportBridge(cmd)
+		client, ws, closeWS, err := transportBridge(cmd, func(c *adt.Client) error {
+			return c.CheckTransportEntryPackages(context.Background(), "MoveTransportObject", key)
+		})
 		if err != nil {
 			return err
 		}
@@ -179,7 +194,14 @@ PGMID is given. A TABU entry takes the keys of the rows it carries with
 			}
 			entries[0].Keys = keys
 		}
-		client, ws, closeWS, err := transportBridge(cmd)
+		client, ws, closeWS, err := transportBridge(cmd, func(c *adt.Client) error {
+			for _, e := range entries {
+				if err := c.CheckTransportEntryPackages(context.Background(), "AddTransportObjects", e.TransportObjectKey); err != nil {
+					return err
+				}
+			}
+			return nil
+		})
 		if err != nil {
 			return err
 		}
@@ -218,7 +240,9 @@ the request holds it. The object is R3TR unless a PGMID is given.
 		if err != nil {
 			return err
 		}
-		client, ws, closeWS, err := transportBridge(cmd)
+		client, ws, closeWS, err := transportBridge(cmd, func(c *adt.Client) error {
+			return c.CheckTransportEntryPackages(context.Background(), "RemoveTransportObject", key)
+		})
 		if err != nil {
 			return err
 		}
@@ -243,10 +267,18 @@ the request holds it. The object is R3TR unless a PGMID is given.
 // single sign-on session, or its password when it has none. The global
 // cfg.Cookies it used to read is never set for a CLI subcommand, so a profile
 // on cookies reached ZADT_VSP with no credential at all.
-func transportBridge(cmd *cobra.Command) (*adt.Client, *adt.DebugWebSocketClient, func(), error) {
+// transportBridge builds the client and connects ZADT_VSP's function bridge.
+// check, when given, runs on the client before the bridge is dialled, so a
+// refused operation refuses without connecting anything first.
+func transportBridge(cmd *cobra.Command, check func(*adt.Client) error) (*adt.Client, *adt.DebugWebSocketClient, func(), error) {
 	client, err := createADTClientFor(cmd)
 	if err != nil {
 		return nil, nil, nil, err
+	}
+	if check != nil {
+		if err := check(client); err != nil {
+			return nil, nil, nil, err
+		}
 	}
 	ws := client.NewDebugWebSocketClient()
 	if err := ws.Connect(context.Background()); err != nil {

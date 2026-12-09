@@ -318,7 +318,7 @@ func TestACallThatNeverWentOutChangesTheVerdict(t *testing.T) {
 // reassurance. A transport number that does not exist answered with it.
 func TestAnEmptyTransportGetsItsOwnVerdict(t *testing.T) {
 	empty := &graph.TransportBoundaryReport{
-		Scope:       "TR-EXAMPLE",
+		Scope:       "TRXK900104",
 		ObjectCount: 0,
 		Summary:     graph.TransportBoundarySummary{SelfConsistent: true},
 	}

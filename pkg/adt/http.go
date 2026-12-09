@@ -731,6 +731,13 @@ func (t *Transport) buildURL(path string, query url.Values, overrideLang ...stri
 	if !strings.HasPrefix(path, "/") {
 		path = "/" + path
 	}
+	// No request leaves with a dot segment in its path: the server resolves
+	// one, and the resource it then addresses is not the one any check
+	// before this point looked at.
+	pathPart, _, _ := strings.Cut(path, "?")
+	if err := rejectDotSegments(pathPart); err != nil {
+		return "", err
+	}
 
 	u, err := url.Parse(base + path)
 	if err != nil {

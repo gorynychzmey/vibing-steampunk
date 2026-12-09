@@ -37,6 +37,11 @@ func (s *Server) routeAMDPAction(ctx context.Context, action, objectType, object
 // --- AMDP (HANA) Debugger Handlers ---
 
 func (s *Server) handleAMDPDebuggerStart(ctx context.Context, request mcp.CallToolRequest) (*mcp.CallToolResult, error) {
+	// Debugging (OpDebug), refused before the WebSocket connects; stopping
+	// a session is not gated.
+	if err := s.checkDebug("AMDPDebuggerStart"); err != nil {
+		return newToolResultError(err.Error()), nil
+	}
 	// Check if session already active
 	if s.amdpWSClient != nil && s.amdpWSClient.IsActive() {
 		return newToolResultError("AMDP session already active. Use AMDPDebuggerStop first."), nil
@@ -74,6 +79,11 @@ func (s *Server) handleAMDPDebuggerStart(ctx context.Context, request mcp.CallTo
 }
 
 func (s *Server) handleAMDPDebuggerResume(ctx context.Context, request mcp.CallToolRequest) (*mcp.CallToolResult, error) {
+	// Debugging (OpDebug), refused before the WebSocket connects; stopping
+	// a session is not gated.
+	if err := s.checkDebug("AMDPDebuggerResume"); err != nil {
+		return newToolResultError(err.Error()), nil
+	}
 	if errResult := s.requireActiveAMDPSession(); errResult != nil {
 		return errResult, nil
 	}
@@ -143,6 +153,11 @@ func (s *Server) handleAMDPDebuggerStop(ctx context.Context, request mcp.CallToo
 }
 
 func (s *Server) handleAMDPDebuggerStep(ctx context.Context, request mcp.CallToolRequest) (*mcp.CallToolResult, error) {
+	// Debugging (OpDebug), refused before the WebSocket connects; stopping
+	// a session is not gated.
+	if err := s.checkDebug("AMDPDebuggerStep"); err != nil {
+		return newToolResultError(err.Error()), nil
+	}
 	if errResult := s.requireActiveAMDPSession(); errResult != nil {
 		return errResult, nil
 	}
@@ -165,6 +180,11 @@ func (s *Server) handleAMDPDebuggerStep(ctx context.Context, request mcp.CallToo
 }
 
 func (s *Server) handleAMDPGetVariables(ctx context.Context, request mcp.CallToolRequest) (*mcp.CallToolResult, error) {
+	// Debugging (OpDebug), refused before the WebSocket connects; stopping
+	// a session is not gated.
+	if err := s.checkDebug("AMDPGetVariables"); err != nil {
+		return newToolResultError(err.Error()), nil
+	}
 	if errResult := s.requireActiveAMDPSession(); errResult != nil {
 		return errResult, nil
 	}
@@ -193,6 +213,11 @@ func (s *Server) handleAMDPGetVariables(ctx context.Context, request mcp.CallToo
 }
 
 func (s *Server) handleAMDPSetBreakpoint(ctx context.Context, request mcp.CallToolRequest) (*mcp.CallToolResult, error) {
+	// Debugging (OpDebug), refused before the WebSocket connects; stopping
+	// a session is not gated.
+	if err := s.checkDebug("AMDPSetBreakpoint"); err != nil {
+		return newToolResultError(err.Error()), nil
+	}
 	if errResult := s.requireActiveAMDPSession(); errResult != nil {
 		return errResult, nil
 	}
@@ -217,6 +242,11 @@ func (s *Server) handleAMDPSetBreakpoint(ctx context.Context, request mcp.CallTo
 }
 
 func (s *Server) handleAMDPGetBreakpoints(ctx context.Context, request mcp.CallToolRequest) (*mcp.CallToolResult, error) {
+	// Debugging (OpDebug), refused before the WebSocket connects; stopping
+	// a session is not gated.
+	if err := s.checkDebug("AMDPGetBreakpoints"); err != nil {
+		return newToolResultError(err.Error()), nil
+	}
 	if errResult := s.requireActiveAMDPSession(); errResult != nil {
 		return errResult, nil
 	}

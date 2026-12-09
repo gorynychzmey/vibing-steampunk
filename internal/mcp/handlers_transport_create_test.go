@@ -26,7 +26,7 @@ func TestHandleCreateTransport_FilesTheRequestUnderACTSProject(t *testing.T) {
 			bodies = append(bodies, string(b))
 			mu.Unlock()
 			_, _ = io.WriteString(w, `<?xml version="1.0" encoding="utf-8"?>`+
-				`<tm:root xmlns:tm="http://www.sap.com/cts/adt/tm"><tm:request tm:number="TR-EXAMPLE"/></tm:root>`)
+				`<tm:root xmlns:tm="http://www.sap.com/cts/adt/tm"><tm:request tm:number="TRXK900104"/></tm:root>`)
 			return
 		}
 		w.WriteHeader(http.StatusOK)
@@ -86,7 +86,7 @@ func TestHandleCreateTransport_RequestType(t *testing.T) {
 			bodies = append(bodies, string(b))
 			mu.Unlock()
 			_, _ = io.WriteString(w, `<?xml version="1.0" encoding="utf-8"?>`+
-				`<tm:root xmlns:tm="http://www.sap.com/cts/adt/tm"><tm:request tm:number="TR-EXAMPLE"/></tm:root>`)
+				`<tm:root xmlns:tm="http://www.sap.com/cts/adt/tm"><tm:request tm:number="TRXK900104"/></tm:root>`)
 			return
 		}
 		w.WriteHeader(http.StatusOK)

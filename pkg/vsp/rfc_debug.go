@@ -85,6 +85,9 @@ semicolon-separated script and exits. Commands:
 		if err != nil {
 			return err
 		}
+		if err := cliDebugGate(params, "DebugRFC"); err != nil {
+			return err
+		}
 		debugREPLReadOnly = cliReadOnly(params)
 		debugREPLSafety = params.Restrictions.Safety()
 

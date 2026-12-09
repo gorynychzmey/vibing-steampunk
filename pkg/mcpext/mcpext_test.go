@@ -83,3 +83,21 @@ func TestValidateNamesEveryConflict(t *testing.T) {
 		t.Errorf("err = %v, want both problems", err)
 	}
 }
+
+// An action that runs tests or debugs declares T or B, which --read-only
+// refuses; a read action cannot declare either.
+func TestValidateTestAndDebugOperations(t *testing.T) {
+	ok := ext{name: "tools", actions: []Action{
+		{Action: "unitrun", Class: Execute, Op: adt.OpTest, Handler: handler},
+		{Action: "catch", Class: Execute, Op: adt.OpDebug, Handler: handler},
+	}}
+	if err := Validate([]Extension{ok}, nil); err != nil {
+		t.Fatal(err)
+	}
+	for _, op := range []adt.OperationType{adt.OpTest, adt.OpDebug} {
+		bad := ext{name: "tools", actions: []Action{{Action: "peek", Class: Read, Op: op, Handler: handler}}}
+		if err := Validate([]Extension{bad}, nil); err == nil {
+			t.Errorf("a read action declaring %c was accepted", op)
+		}
+	}
+}

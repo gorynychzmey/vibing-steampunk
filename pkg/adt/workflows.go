@@ -442,6 +442,10 @@ func (c *Client) CreateClassWithTests(ctx context.Context, className string, des
 	}); err != nil {
 		return nil, err
 	}
+	// The workflow ends in a test run: check it before anything is created.
+	if err := c.checkUnitTestRisk(nil, "CreateClassWithTests"); err != nil {
+		return nil, err
+	}
 
 	objectURL := fmt.Sprintf("/sap/bc/adt/oo/classes/%s", url.PathEscape(className))
 	sourceURL := objectURL + "/source/main"

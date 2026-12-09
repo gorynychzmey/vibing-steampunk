@@ -3,6 +3,7 @@ package adt
 import (
 	"fmt"
 	"net/url"
+	"regexp"
 	"strings"
 )
 
@@ -26,11 +27,18 @@ type SafetyConfig struct {
 	//   U - Update operations (UpdateSource, UpdateClassInclude)
 	//   D - Delete operations (DeleteObject)
 	//   A - Activation operations (Activate)
-	//   T - Test operations (RunUnitTests)
-	//   L - Lock/Unlock operations
+	//   T - Test and check runs: ABAP Unit (RunUnitTests, coverage, traces
+	//       that run tests, health analysis) and ATC runs. They execute code
+	//       on the system, so --read-only refuses them too.
+	//   L - Lock/Unlock operations (every lock mode, and unlock)
 	//   I - Code intelligence (FindDefinition, CodeCompletion, etc.)
 	//   W - Workflow operations (WriteClass, WriteProgram, CreateClassWithTests)
 	//   X - Transport management (requires EnableTransports=true)
+	//   B - Debugging: breakpoints, listeners, attaching, stepping, reading
+	//       a stopped session's stack and variables (ADT, RFC and AMDP). It
+	//       is a capability granted on purpose: refused under --read-only and
+	//       on a profile that refuses changes (C, D, U, A or W disallowed)
+	//       unless AllowedOps names B explicitly.
 	// Example: "RSQ" = only reads, searches, and queries allowed
 	AllowedOps string
 
@@ -85,7 +93,7 @@ func DefaultSafetyConfig() SafetyConfig {
 	return SafetyConfig{
 		ReadOnly:     true,
 		BlockFreeSQL: true,
-		AllowedOps:   "RSQTI", // Read, Search, Query, Test, Intelligence only
+		AllowedOps:   "RSQI", // Read, Search, Query, Intelligence only
 	}
 }
 
@@ -125,20 +133,28 @@ const (
 	OpIntelligence OperationType = 'I' // Code intelligence
 	OpWorkflow     OperationType = 'W' // High-level workflows
 	OpTransport    OperationType = 'X' // Transport management (requires explicit opt-in)
+	OpDebug        OperationType = 'B' // Debugging (explicitly granted where changes are refused)
 )
 
 // IsOperationAllowed checks if an operation type is allowed by the safety config
 func (s *SafetyConfig) IsOperationAllowed(op OperationType) bool {
 	opChar := rune(op)
 
-	// Check DryRun - all operations are "allowed" but won't execute
-	if s.DryRun {
+	// Debugging is decided on its own: see isDebugAllowed.
+	if op == OpDebug {
+		return s.isDebugAllowed()
+	}
+
+	// Check DryRun - all operations are "allowed" but won't execute. A test
+	// run cannot be dry: it executes the code it tests.
+	if s.DryRun && op != OpTest {
 		return true
 	}
 
-	// Check ReadOnly mode - blocks all write operations
+	// Check ReadOnly mode - blocks all write operations, and test and check
+	// runs, which execute code on the system.
 	if s.ReadOnly {
-		writeOps := "CDUAW" // Create, Delete, Update, Activate, Workflow
+		writeOps := "CDUAWT" // Create, Delete, Update, Activate, Workflow, Test
 		if strings.ContainsRune(writeOps, opChar) {
 			return false
 		}
@@ -167,9 +183,39 @@ func (s *SafetyConfig) IsOperationAllowed(op OperationType) bool {
 	return true
 }
 
+// isDebugAllowed decides OpDebug. Debugging stops a work process and shows
+// its memory, someone else's included, so it is a capability granted on
+// purpose rather than a read:
+//   - DisallowedOps naming B refuses it, and so does an AllowedOps list that
+//     does not name it;
+//   - a non-modifying profile -- --read-only, or DisallowedOps refusing any
+//     of C, D, U, A, W -- refuses it unless AllowedOps names B explicitly;
+//   - otherwise it is allowed. DryRun does not open it: a debugger cannot be
+//     driven dry.
+func (s *SafetyConfig) isDebugAllowed() bool {
+	granted := strings.ContainsRune(s.AllowedOps, rune(OpDebug))
+	if strings.ContainsRune(s.DisallowedOps, rune(OpDebug)) {
+		return false
+	}
+	if s.AllowedOps != "" && !granted {
+		return false
+	}
+	nonModifying := s.ReadOnly || strings.ContainsAny(s.DisallowedOps, "CDUAW")
+	if nonModifying && !granted {
+		return false
+	}
+	return true
+}
+
 // CheckOperation returns an error if the operation is not allowed
 func (s *SafetyConfig) CheckOperation(op OperationType, opName string) error {
 	if !s.IsOperationAllowed(op) {
+		if op == OpDebug {
+			return fmt.Errorf("operation '%s' (type %c, debugging) is blocked by safety configuration: debugging is refused under --read-only and where changes are disallowed unless --allowed-ops names B", opName, op)
+		}
+		if s.ReadOnly && op == OpTest {
+			return fmt.Errorf("operation '%s' (type %c) is blocked by safety configuration: read-only mode enabled (test and check runs execute code on the system)", opName, op)
+		}
 		return fmt.Errorf("operation '%s' (type %c) is blocked by safety configuration", opName, op)
 	}
 	return nil
@@ -219,32 +265,7 @@ func (s *SafetyConfig) IsTransportAllowed(transport string) bool {
 	if !s.EnableTransports {
 		return false
 	}
-
-	// Empty AllowedTransports = all transports allowed
-	if len(s.AllowedTransports) == 0 {
-		return true
-	}
-
-	transport = strings.ToUpper(transport)
-
-	for _, allowed := range s.AllowedTransports {
-		allowed = strings.ToUpper(allowed)
-
-		// Exact match
-		if allowed == transport {
-			return true
-		}
-
-		// Wildcard match (e.g., "A4HK*" matches "A4HK900110", etc.)
-		if strings.HasSuffix(allowed, "*") {
-			prefix := strings.TrimSuffix(allowed, "*")
-			if strings.HasPrefix(transport, prefix) {
-				return true
-			}
-		}
-	}
-
-	return false
+	return s.isTransportInWhitelist(transport)
 }
 
 // IsTransportWriteAllowed checks if write operations on transports are allowed
@@ -257,6 +278,14 @@ func (s *SafetyConfig) IsTransportWriteAllowed() bool {
 
 // CheckTransport returns an error if the transport operation is not allowed
 func (s *SafetyConfig) CheckTransport(transport, opName string, isWrite bool) error {
+	// A named request must be well-formed before any other decision: the
+	// allowlist matches it, and the operation puts it into a URL.
+	if transport != "" && transport != "*" {
+		if err := ValidateTransportNumber(transport); err != nil {
+			return fmt.Errorf("operation '%s': %w", opName, err)
+		}
+	}
+
 	// For read operations (ListTransports, GetTransport), allow if:
 	// - EnableTransports is true, OR
 	// - AllowTransportableEdits is true (user needs to discover transports)
@@ -306,6 +335,9 @@ func (s *SafetyConfig) CheckTransportableEdit(transport, opName string) error {
 	if transport == "" {
 		return nil // No transport = local object, always allowed
 	}
+	if err := ValidateTransportNumber(transport); err != nil {
+		return fmt.Errorf("operation '%s': %w", opName, err)
+	}
 
 	if !s.AllowTransportableEdits {
 		return fmt.Errorf(
@@ -327,31 +359,63 @@ func (s *SafetyConfig) CheckTransportableEdit(transport, opName string) error {
 
 // isTransportInWhitelist checks if a transport matches the AllowedTransports whitelist
 // This is a helper that doesn't check EnableTransports (unlike IsTransportAllowed)
+//
+// The value must be a well-formed request number (ValidateTransportNumber):
+// anything else matches no entry, so a value that starts with an allowed
+// prefix and goes on with path or query syntax is not admitted. An entry is a
+// request number, or a prefix of request-number characters followed by '*'
+// (a lone '*' allows every request); an entry of any other shape matches
+// nothing.
 func (s *SafetyConfig) isTransportInWhitelist(transport string) bool {
+	number, err := NormalizeTransportNumber(transport)
+	if err != nil {
+		return false
+	}
 	if len(s.AllowedTransports) == 0 {
 		return true // Empty whitelist = all allowed
 	}
 
-	transport = strings.ToUpper(transport)
-
 	for _, allowed := range s.AllowedTransports {
-		allowed = strings.ToUpper(allowed)
-
-		// Exact match
-		if allowed == transport {
-			return true
+		allowed = strings.ToUpper(strings.TrimSpace(allowed))
+		prefix, wildcard := strings.CutSuffix(allowed, "*")
+		if !transportAllowEntryRe.MatchString(prefix) {
+			continue
 		}
-
-		// Wildcard match (e.g., "DEVK*" matches "DEVK900123", etc.)
-		if strings.HasSuffix(allowed, "*") {
-			prefix := strings.TrimSuffix(allowed, "*")
-			if strings.HasPrefix(transport, prefix) {
+		if wildcard {
+			if strings.HasPrefix(number, prefix) {
 				return true
 			}
+		} else if prefix == number {
+			return true
 		}
 	}
 
 	return false
+}
+
+// transportAllowEntryRe is the part of an AllowedTransports entry before an
+// optional trailing '*': request-number characters only, or nothing at all.
+var transportAllowEntryRe = regexp.MustCompile(`^[A-Z0-9]{0,10}$`)
+
+// NormalizeTransportNumber trims and upper-cases a transport request (or
+// task) number and checks it against the request number format,
+// <SID>K<6 alphanumerics> -- the same expression transport import uses. It is
+// the one validation every component that accepts a request number shares:
+// the value goes into URL paths and query strings, so it is refused rather
+// than escaped or normalised when it carries anything else.
+func NormalizeTransportNumber(transport string) (string, error) {
+	number := strings.ToUpper(strings.TrimSpace(transport))
+	if !requestRe.MatchString(number) {
+		return "", fmt.Errorf("transport request number %q is not <SID>K followed by 6 letters or digits (e.g. A4HK900001)", transport)
+	}
+	return number, nil
+}
+
+// ValidateTransportNumber reports whether transport is a well-formed request
+// number; see NormalizeTransportNumber.
+func ValidateTransportNumber(transport string) error {
+	_, err := NormalizeTransportNumber(transport)
+	return err
 }
 
 // String returns a human-readable description of the safety configuration

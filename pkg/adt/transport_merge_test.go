@@ -32,26 +32,26 @@ func TestParseTransportObject(t *testing.T) {
 
 func TestHolderAndTask(t *testing.T) {
 	d := &TransportDetails{
-		TransportSummary: TransportSummary{Number: "TR-REQ"},
+		TransportSummary: TransportSummary{Number: "TRXK900120"},
 		Objects:          []TransportObjectV2{{PgmID: "R3TR", Type: "PROG", Name: "ZDEMO_AT_REQUEST"}},
 		Tasks: []TransportTaskV2{
-			{Number: "TR-TASK1", Owner: "SOMEONE", Status: "D", Objects: []TransportObjectV2{{PgmID: "R3TR", Type: "PROG", Name: "ZDEMO_A"}}},
-			{Number: "TR-TASK2", Owner: "TESTUSER", Status: "D"},
+			{Number: "TRXK900123", Owner: "SOMEONE", Status: "D", Objects: []TransportObjectV2{{PgmID: "R3TR", Type: "PROG", Name: "ZDEMO_A"}}},
+			{Number: "TRXK900124", Owner: "TESTUSER", Status: "D"},
 		},
 	}
-	if h := holderOf(d, TransportObjectKey{"R3TR", "PROG", "ZDEMO_A"}); h != "TR-TASK1" {
+	if h := holderOf(d, TransportObjectKey{"R3TR", "PROG", "ZDEMO_A"}); h != "TRXK900123" {
 		t.Errorf("holder: %s", h)
 	}
-	if h := holderOf(d, TransportObjectKey{"R3TR", "PROG", "ZDEMO_AT_REQUEST"}); h != "TR-REQ" {
+	if h := holderOf(d, TransportObjectKey{"R3TR", "PROG", "ZDEMO_AT_REQUEST"}); h != "TRXK900120" {
 		t.Errorf("request-level holder: %s", h)
 	}
 	if h := holderOf(d, TransportObjectKey{"R3TR", "PROG", "ZDEMO_NOWHERE"}); h != "" {
 		t.Errorf("absent: %s", h)
 	}
-	if task := taskFor(d, "testuser"); task != "TR-TASK2" {
+	if task := taskFor(d, "testuser"); task != "TRXK900124" {
 		t.Errorf("task: %s", task)
 	}
-	if task := taskFor(d, "NOBODY"); task != "TR-REQ" {
+	if task := taskFor(d, "NOBODY"); task != "TRXK900120" {
 		t.Errorf("no task: %s", task)
 	}
 }

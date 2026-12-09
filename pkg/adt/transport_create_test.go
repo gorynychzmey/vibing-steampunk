@@ -19,7 +19,7 @@ import (
 
 const testCreatedTransportXML = `<?xml version="1.0" encoding="utf-8"?>` +
 	`<tm:root tm:useraction="newrequest" xmlns:tm="http://www.sap.com/cts/adt/tm">` +
-	`<tm:request tm:number="TR-EXAMPLE" tm:desc="demo" tm:type="K"/></tm:root>`
+	`<tm:request tm:number="TRXK900104" tm:desc="demo" tm:type="K"/></tm:root>`
 
 // createRecorder answers the create call and keeps the body it was sent.
 type createRecorder struct {
@@ -79,8 +79,8 @@ func TestCreateTransportV2_SendsProjectAndTarget(t *testing.T) {
 	if err != nil {
 		t.Fatalf("CreateTransportV2: %v", err)
 	}
-	if number != "TR-EXAMPLE" {
-		t.Errorf("number = %q, want TR-EXAMPLE", number)
+	if number != "TRXK900104" {
+		t.Errorf("number = %q, want TRXK900104", number)
 	}
 	body := rec.only(t)
 	assertAttr(t, body, "tm:cts_project", "PRJ_DEMO")

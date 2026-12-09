@@ -75,6 +75,9 @@ function group — those are function modules and need an RFC channel:
 		if err != nil {
 			return err
 		}
+		if err := cliDebugGate(params, "DebugADT"); err != nil {
+			return err
+		}
 		debugREPLReadOnly = cliReadOnly(params)
 		debugREPLSafety = params.Restrictions.Safety()
 		transport, err := statefulADTTransport(params, time.Duration(timeout)*time.Second)

@@ -6,6 +6,7 @@ import (
 	"encoding/xml"
 	"fmt"
 	"net/http"
+	"net/url"
 	"strings"
 )
 
@@ -270,12 +271,14 @@ func (c *Client) ReleaseTransport(ctx context.Context, transportNumber string, i
 	if err := c.checkSafety(OpTransport, "ReleaseTransport"); err != nil {
 		return nil, err
 	}
-
-	transportNumber = strings.ToUpper(transportNumber)
-
-	// Validate transport number format (e.g., DEVK900001)
-	if len(transportNumber) != 10 {
-		return nil, fmt.Errorf("invalid transport number format: %s (expected 10 characters)", transportNumber)
+	// The same policy as every other release: format, --read-only,
+	// transport read-only and the allowlist.
+	if err := c.config.Safety.CheckTransport(transportNumber, "ReleaseTransport", true); err != nil {
+		return nil, err
+	}
+	transportNumber, err := NormalizeTransportNumber(transportNumber)
+	if err != nil {
+		return nil, err
 	}
 
 	action := "newreleasejobs"
@@ -283,7 +286,7 @@ func (c *Client) ReleaseTransport(ctx context.Context, transportNumber string, i
 		action = "relwithignlock"
 	}
 
-	endpoint := fmt.Sprintf("/sap/bc/adt/cts/transportrequests/%s/%s", transportNumber, action)
+	endpoint := "/sap/bc/adt/cts/transportrequests/" + url.PathEscape(transportNumber) + "/" + action
 	resp, err := c.transport.Request(ctx, endpoint, &RequestOptions{
 		Method: http.MethodPost,
 		Accept: "application/*",
@@ -622,8 +625,12 @@ func (c *Client) GetTransport(ctx context.Context, number string) (*TransportDet
 	if number == "" {
 		return nil, fmt.Errorf("transport number is required")
 	}
+	number, err := NormalizeTransportNumber(number)
+	if err != nil {
+		return nil, err
+	}
 
-	path := fmt.Sprintf("/sap/bc/adt/cts/transportrequests/%s", strings.ToUpper(number))
+	path := "/sap/bc/adt/cts/transportrequests/" + url.PathEscape(number)
 
 	resp, err := c.transport.Request(ctx, path, &RequestOptions{
 		Method: http.MethodGet,
@@ -910,8 +917,11 @@ func (c *Client) ReleaseTransportV2(ctx context.Context, number string, opts Rel
 		action = "relObjigchkatc"
 	}
 
-	number = strings.ToUpper(number)
-	path := fmt.Sprintf("/sap/bc/adt/cts/transportrequests/%s/%s", number, action)
+	number, err := NormalizeTransportNumber(number)
+	if err != nil {
+		return err
+	}
+	path := "/sap/bc/adt/cts/transportrequests/" + url.PathEscape(number) + "/" + action
 
 	// The answer to a plain release that could not lock everything is a
 	// question ("release anyway?"); relwithignlock is the answer, and ADT
@@ -979,10 +989,14 @@ func (c *Client) DeleteTransport(ctx context.Context, number string) error {
 	if number == "" {
 		return fmt.Errorf("transport number is required")
 	}
+	number, err := NormalizeTransportNumber(number)
+	if err != nil {
+		return err
+	}
 
-	path := fmt.Sprintf("/sap/bc/adt/cts/transportrequests/%s", strings.ToUpper(number))
+	path := "/sap/bc/adt/cts/transportrequests/" + url.PathEscape(number)
 
-	_, err := c.transport.Request(ctx, path, &RequestOptions{
+	_, err = c.transport.Request(ctx, path, &RequestOptions{
 		Method: http.MethodDelete,
 		Accept: acceptTransportOrganizerV1,
 	})

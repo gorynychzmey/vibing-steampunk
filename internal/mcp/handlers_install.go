@@ -33,9 +33,13 @@ func (s *Server) routeInstallAction(ctx context.Context, action, objectType, obj
 
 // --- Install Handlers ---
 
+// defaultZADTVSPPackage is the package ZADT_VSP installs into unless the
+// caller names another.
+const defaultZADTVSPPackage = "$ZADT_VSP"
+
 func (s *Server) handleInstallZADTVSP(ctx context.Context, request mcp.CallToolRequest) (*mcp.CallToolResult, error) {
 	// Parse parameters
-	packageName := "$ZADT_VSP"
+	packageName := defaultZADTVSPPackage
 	if pkg, ok := request.GetArguments()["package"].(string); ok && pkg != "" {
 		packageName = strings.ToUpper(pkg)
 	}
@@ -50,9 +54,19 @@ func (s *Server) handleInstallZADTVSP(ctx context.Context, request mcp.CallToolR
 		checkOnly = check
 	}
 
-	// Validate package name
+	// Validate package name: one local package, named plainly.
 	if !strings.HasPrefix(packageName, "$") {
 		return newToolResultError("Package name must start with $ (local package)"), nil
+	}
+	if !adt.IsPlainPackageName(packageName) {
+		return newToolResultError(fmt.Sprintf("Package name %q is not a single package name (letters, digits, _ after the $; no wildcards)", packageName)), nil
+	}
+	// Only the built-in default package is let past SAP_ALLOWED_PACKAGES for
+	// the install; a package the caller names has to be allowed already.
+	if packageName != defaultZADTVSPPackage {
+		if err := s.adtClient.Safety().CheckPackage(packageName); err != nil {
+			return newToolResultError(err.Error()), nil
+		}
 	}
 
 	var sb strings.Builder
@@ -112,10 +126,17 @@ func (s *Server) handleInstallZADTVSP(ctx context.Context, request mcp.CallToolR
 		return mcp.NewToolResultText(sb.String()), nil
 	}
 
-	// Temporarily allow the install target package to bypass SAP_ALLOWED_PACKAGES restrictions.
-	// Install operations are self-contained bootstrap operations that should not be blocked.
-	cleanupPkgSafety := s.adtClient.AllowPackageTemporarily(packageName)
-	defer cleanupPkgSafety()
+	// Temporarily allow the built-in install package past SAP_ALLOWED_PACKAGES:
+	// the install is a self-contained bootstrap of vsp's own objects. A
+	// package the caller named was checked against the allowlist above and
+	// is not added to it.
+	if packageName == defaultZADTVSPPackage {
+		cleanupPkgSafety, err := s.adtClient.AllowPackageTemporarily(packageName)
+		if err != nil {
+			return newToolResultError(err.Error()), nil
+		}
+		defer cleanupPkgSafety()
+	}
 
 	// Phase 2: Create package if needed
 	created, err := installer.EnsurePackage(ctx, s.adtClient, packageName, "VSP WebSocket Handler")

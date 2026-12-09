@@ -44,6 +44,10 @@ func (c *Client) MergeTransports(ctx context.Context, ws *DebugWebSocketClient, 
 			return nil, err
 		}
 	}
+	// A merge carries every object of the source into the target.
+	if err := c.CheckRequestObjectPackages(ctx, "MergeTransports", from); err != nil {
+		return nil, err
+	}
 	if ws == nil || !ws.IsConnected() {
 		return nil, fmt.Errorf("merging requests needs ZADT_VSP's function bridge (a WebSocket to the system)")
 	}
@@ -171,6 +175,9 @@ func (c *Client) MoveTransportObject(ctx context.Context, ws *DebugWebSocketClie
 		if err := c.config.Safety.CheckTransport(n, "MoveTransportObject", true); err != nil {
 			return nil, err
 		}
+	}
+	if err := c.CheckTransportEntryPackages(ctx, "MoveTransportObject", key); err != nil {
+		return nil, err
 	}
 	if ws == nil || !ws.IsConnected() {
 		return nil, fmt.Errorf("moving an object between requests needs ZADT_VSP's function bridge (a WebSocket to the system)")

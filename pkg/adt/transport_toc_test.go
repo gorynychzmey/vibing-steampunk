@@ -78,7 +78,7 @@ func newTocClient(t *testing.T, source string, opts ...Option) (*Client, *tocSer
 			ts.created = append(ts.created, string(b))
 			ts.mu.Unlock()
 			_, _ = io.WriteString(w, `<?xml version="1.0" encoding="utf-8"?><tm:root xmlns:tm="http://www.sap.com/cts/adt/tm">`+
-				`<tm:request tm:number="TR-TOC" tm:type="T"/></tm:root>`)
+				`<tm:request tm:number="TRXK900125" tm:type="T"/></tm:root>`)
 		case r.Method == http.MethodPost && (strings.HasSuffix(path, "/newreleasejobs") || strings.HasSuffix(path, "/relwithignlock")):
 			ts.mu.Lock()
 			fail := ts.failRelease
@@ -105,8 +105,8 @@ func newTocClient(t *testing.T, source string, opts ...Option) (*Client, *tocSer
 			}
 			_, _ = io.WriteString(w, `<?xml version="1.0" encoding="UTF-8"?><adtcore:objectReferences xmlns:adtcore="http://www.sap.com/adt/core">`+
 				refs+`</adtcore:objectReferences>`)
-		case r.Method == http.MethodGet && strings.HasSuffix(path, "/transportrequests/TR-TOC"):
-			_, _ = io.WriteString(w, transportXML("TR-TOC", "ToC", "D", nil))
+		case r.Method == http.MethodGet && strings.HasSuffix(path, "/transportrequests/TRXK900125"):
+			_, _ = io.WriteString(w, transportXML("TRXK900125", "ToC", "D", nil))
 		case r.Method == http.MethodGet && strings.Contains(path, "/transportrequests/"):
 			_, _ = io.WriteString(w, source)
 		default:
@@ -135,27 +135,27 @@ func copiedFrom(b *fakeBridge) []string {
 // request itself copies only the request's own entries (none), so each task
 // with objects is copied, the way SE01's include-objects does it.
 func TestCopyToTransportOfCopies_CopiesEachTaskOfAModifiableRequest(t *testing.T) {
-	src := transportXML("TR-SRC", "[DEMO-1] Feature", "D", map[string][]string{
-		"TR-TASK1": {"ZDEMO_A"},
-		"TR-TASK2": {},
+	src := transportXML("TRXK900121", "[DEMO-1] Feature", "D", map[string][]string{
+		"TRXK900123": {"ZDEMO_A"},
+		"TRXK900124": {},
 	})
 	client, ts := newTocClient(t, src, WithCTSProject("PRJ_DEMO"))
 	bridge := &fakeBridge{}
 
-	res, err := client.copyToTransportOfCopies(context.Background(), bridge, "tr-src", TransportOfCopiesOptions{Target: "QAS"})
+	res, err := client.copyToTransportOfCopies(context.Background(), bridge, "trxk900121", TransportOfCopiesOptions{Target: "QAS"})
 	if err != nil {
 		t.Fatalf("copyToTransportOfCopies: %v", err)
 	}
-	if res.Transport != "TR-TOC" {
-		t.Errorf("transport = %q, want TR-TOC", res.Transport)
+	if res.Transport != "TRXK900125" {
+		t.Errorf("transport = %q, want TRXK900125", res.Transport)
 	}
-	if got := copiedFrom(bridge); len(got) != 1 || got[0] != "TR-TASK1" {
-		t.Errorf("copied from %v, want only the task that holds objects [TR-TASK1]", got)
+	if got := copiedFrom(bridge); len(got) != 1 || got[0] != "TRXK900123" {
+		t.Errorf("copied from %v, want only the task that holds objects [TRXK900123]", got)
 	}
 	bridge.mu.Lock()
 	call := bridge.calls[0]
 	bridge.mu.Unlock()
-	for k, want := range map[string]string{"WI_DIALOG": "", "WI_TRKORR_TO": "TR-TOC", "WI_WITHOUT_DOCUMENTATION": "X"} {
+	for k, want := range map[string]string{"WI_DIALOG": "", "WI_TRKORR_TO": "TRXK900125", "WI_WITHOUT_DOCUMENTATION": "X"} {
 		if fmt.Sprint(call[k]) != want {
 			t.Errorf("TR_COPY_COMM %s = %q, want %q", k, call[k], want)
 		}
@@ -178,24 +178,24 @@ func TestCopyToTransportOfCopies_CopiesEachTaskOfAModifiableRequest(t *testing.T
 // Release moves the tasks' entries into the request, so a released request
 // is copied from the request alone -- copying its tasks too would double them.
 func TestCopyToTransportOfCopies_CopiesAReleasedRequestFromTheRequest(t *testing.T) {
-	src := transportXML("TR-SRC", "demo", "R", map[string][]string{"TR-TASK1": {"ZDEMO_A"}})
+	src := transportXML("TRXK900121", "demo", "R", map[string][]string{"TRXK900123": {"ZDEMO_A"}})
 	client, _ := newTocClient(t, src)
 	bridge := &fakeBridge{}
 
-	if _, err := client.copyToTransportOfCopies(context.Background(), bridge, "TR-SRC", TransportOfCopiesOptions{Target: "QAS"}); err != nil {
+	if _, err := client.copyToTransportOfCopies(context.Background(), bridge, "TRXK900121", TransportOfCopiesOptions{Target: "QAS"}); err != nil {
 		t.Fatalf("copyToTransportOfCopies: %v", err)
 	}
-	if got := copiedFrom(bridge); len(got) != 1 || got[0] != "TR-SRC" {
-		t.Errorf("copied from %v, want [TR-SRC]", got)
+	if got := copiedFrom(bridge); len(got) != 1 || got[0] != "TRXK900121" {
+		t.Errorf("copied from %v, want [TRXK900121]", got)
 	}
 }
 
 func TestCopyToTransportOfCopies_RefusesBeforeWriting(t *testing.T) {
-	src := transportXML("TR-SRC", "demo", "D", map[string][]string{"TR-TASK1": {"ZDEMO_A"}})
+	src := transportXML("TRXK900121", "demo", "D", map[string][]string{"TRXK900123": {"ZDEMO_A"}})
 
 	t.Run("no target", func(t *testing.T) {
 		client, ts := newTocClient(t, src)
-		if _, err := client.copyToTransportOfCopies(context.Background(), &fakeBridge{}, "TR-SRC", TransportOfCopiesOptions{}); err == nil {
+		if _, err := client.copyToTransportOfCopies(context.Background(), &fakeBridge{}, "TRXK900121", TransportOfCopiesOptions{}); err == nil {
 			t.Fatal("accepted a transport of copies without a target")
 		}
 		if len(ts.created) != 0 {
@@ -204,7 +204,7 @@ func TestCopyToTransportOfCopies_RefusesBeforeWriting(t *testing.T) {
 	})
 	t.Run("no bridge", func(t *testing.T) {
 		client, ts := newTocClient(t, src)
-		if _, err := client.CopyToTransportOfCopies(context.Background(), nil, "TR-SRC", TransportOfCopiesOptions{Target: "QAS"}); err == nil {
+		if _, err := client.CopyToTransportOfCopies(context.Background(), nil, "TRXK900121", TransportOfCopiesOptions{Target: "QAS"}); err == nil {
 			t.Fatal("went ahead without the function bridge")
 		}
 		if len(ts.created) != 0 {
@@ -212,9 +212,9 @@ func TestCopyToTransportOfCopies_RefusesBeforeWriting(t *testing.T) {
 		}
 	})
 	t.Run("nothing to copy", func(t *testing.T) {
-		empty := transportXML("TR-SRC", "demo", "D", map[string][]string{"TR-TASK1": {}})
+		empty := transportXML("TRXK900121", "demo", "D", map[string][]string{"TRXK900123": {}})
 		client, ts := newTocClient(t, empty)
-		if _, err := client.copyToTransportOfCopies(context.Background(), &fakeBridge{}, "TR-SRC", TransportOfCopiesOptions{Target: "QAS"}); err == nil {
+		if _, err := client.copyToTransportOfCopies(context.Background(), &fakeBridge{}, "TRXK900121", TransportOfCopiesOptions{Target: "QAS"}); err == nil {
 			t.Fatal("created an empty transport of copies")
 		}
 		if len(ts.created) != 0 {
@@ -224,15 +224,15 @@ func TestCopyToTransportOfCopies_RefusesBeforeWriting(t *testing.T) {
 }
 
 func TestCopyToTransportOfCopies_AFailedCopyNamesTheRequestItLeft(t *testing.T) {
-	src := transportXML("TR-SRC", "demo", "D", map[string][]string{"TR-TASK1": {"ZDEMO_A"}})
+	src := transportXML("TRXK900121", "demo", "D", map[string][]string{"TRXK900123": {"ZDEMO_A"}})
 	client, ts := newTocClient(t, src)
 
-	res, err := client.copyToTransportOfCopies(context.Background(), &fakeBridge{subrc: 4}, "TR-SRC",
+	res, err := client.copyToTransportOfCopies(context.Background(), &fakeBridge{subrc: 4}, "TRXK900121",
 		TransportOfCopiesOptions{Target: "QAS", Release: true})
 	if err == nil {
 		t.Fatal("a failed TR_COPY_COMM was reported as success")
 	}
-	if res == nil || res.Transport != "TR-TOC" || !strings.Contains(err.Error(), "TR-TOC") {
+	if res == nil || res.Transport != "TRXK900125" || !strings.Contains(err.Error(), "TRXK900125") {
 		t.Errorf("the error must name the request that now exists: res=%+v err=%v", res, err)
 	}
 	if len(ts.released) != 0 {
@@ -241,18 +241,18 @@ func TestCopyToTransportOfCopies_AFailedCopyNamesTheRequestItLeft(t *testing.T) 
 }
 
 func TestCopyToTransportOfCopies_ReleasesWhenAsked(t *testing.T) {
-	src := transportXML("TR-SRC", "demo", "D", map[string][]string{"TR-TASK1": {"ZDEMO_A"}})
+	src := transportXML("TRXK900121", "demo", "D", map[string][]string{"TRXK900123": {"ZDEMO_A"}})
 	client, ts := newTocClient(t, src)
 
-	res, err := client.copyToTransportOfCopies(context.Background(), &fakeBridge{}, "TR-SRC",
+	res, err := client.copyToTransportOfCopies(context.Background(), &fakeBridge{}, "TRXK900121",
 		TransportOfCopiesOptions{Target: "QAS", Description: "own title", Release: true})
 	if err != nil {
 		t.Fatalf("copyToTransportOfCopies: %v", err)
 	}
 	// Its objects are locked in the original, so it is released ignoring
 	// locks -- a plain release would come back as a question.
-	if !res.Released || len(ts.released) != 1 || ts.released[0] != "TR-TOC/relwithignlock" {
-		t.Errorf("released=%v calls=%v, want TR-TOC released with relwithignlock", res.Released, ts.released)
+	if !res.Released || len(ts.released) != 1 || ts.released[0] != "TRXK900125/relwithignlock" {
+		t.Errorf("released=%v calls=%v, want TRXK900125 released with relwithignlock", res.Released, ts.released)
 	}
 	if !strings.Contains(ts.created[0], `tm:desc="own title"`) {
 		t.Errorf("an explicit description was not used: %s", ts.created[0])
@@ -270,14 +270,14 @@ func TestTransportOfCopiesDescription_FitsE07T(t *testing.T) {
 // error that names the transport of copies, what was copied, what was not,
 // and that the release was not attempted -- never a success.
 func TestCopyToTransportOfCopies_APartialCopyIsAnErrorThatSaysWhatWasDone(t *testing.T) {
-	src := transportXML("TR-SRC", "demo", "D", map[string][]string{
-		"TR-TASK1": {"ZDEMO_A"},
-		"TR-TASK2": {"ZDEMO_B"},
+	src := transportXML("TRXK900121", "demo", "D", map[string][]string{
+		"TRXK900123": {"ZDEMO_A"},
+		"TRXK900124": {"ZDEMO_B"},
 	})
 	client, ts := newTocClient(t, src)
-	bridge := &fakeBridge{failFrom: map[string]bool{"TR-TASK2": true}}
+	bridge := &fakeBridge{failFrom: map[string]bool{"TRXK900124": true}}
 
-	res, err := client.copyToTransportOfCopies(context.Background(), bridge, "TR-SRC",
+	res, err := client.copyToTransportOfCopies(context.Background(), bridge, "TRXK900121",
 		TransportOfCopiesOptions{Target: "QAS", Release: true})
 	if err == nil {
 		t.Fatal("a copy with a failed list was reported as success")
@@ -285,17 +285,17 @@ func TestCopyToTransportOfCopies_APartialCopyIsAnErrorThatSaysWhatWasDone(t *tes
 	if got := copiedFrom(bridge); len(got) != 2 {
 		t.Errorf("TR_COPY_COMM called from %v, want both tasks tried", got)
 	}
-	if res == nil || res.Transport != "TR-TOC" {
+	if res == nil || res.Transport != "TRXK900125" {
 		t.Fatalf("result must name the transport of copies: %+v", res)
 	}
-	if len(res.CopiedFrom) != 1 || res.CopiedFrom[0] != "TR-TASK1" ||
+	if len(res.CopiedFrom) != 1 || res.CopiedFrom[0] != "TRXK900123" ||
 		len(res.CopiedEntries) != 1 || res.CopiedEntries[0] != "R3TR PROG ZDEMO_A" {
-		t.Errorf("copied from %v entries %v, want TR-TASK1 with R3TR PROG ZDEMO_A", res.CopiedFrom, res.CopiedEntries)
+		t.Errorf("copied from %v entries %v, want TRXK900123 with R3TR PROG ZDEMO_A", res.CopiedFrom, res.CopiedEntries)
 	}
-	if len(res.Failed) != 1 || res.Failed[0].From != "TR-TASK2" ||
+	if len(res.Failed) != 1 || res.Failed[0].From != "TRXK900124" ||
 		len(res.Failed[0].Entries) != 1 || res.Failed[0].Entries[0] != "R3TR PROG ZDEMO_B" ||
 		!strings.Contains(res.Failed[0].Error, "object list locked") {
-		t.Errorf("failed = %+v, want TR-TASK2 with R3TR PROG ZDEMO_B and SAP's message", res.Failed)
+		t.Errorf("failed = %+v, want TRXK900124 with R3TR PROG ZDEMO_B and SAP's message", res.Failed)
 	}
 	if res.Released || !strings.HasPrefix(res.ReleaseStatus, "not attempted") {
 		t.Errorf("released=%v status=%q, want not attempted", res.Released, res.ReleaseStatus)
@@ -303,7 +303,7 @@ func TestCopyToTransportOfCopies_APartialCopyIsAnErrorThatSaysWhatWasDone(t *tes
 	if len(ts.released) != 0 {
 		t.Errorf("released %v although the copy is incomplete", ts.released)
 	}
-	for _, want := range []string{"TR-TOC", "incomplete", "TR-TASK1", "R3TR PROG ZDEMO_A", "TR-TASK2", "R3TR PROG ZDEMO_B", "object list locked", "release: not attempted"} {
+	for _, want := range []string{"TRXK900125", "incomplete", "TRXK900123", "R3TR PROG ZDEMO_A", "TRXK900124", "R3TR PROG ZDEMO_B", "object list locked", "release: not attempted"} {
 		if !strings.Contains(err.Error(), want) {
 			t.Errorf("error lacks %q: %v", want, err)
 		}
@@ -313,13 +313,13 @@ func TestCopyToTransportOfCopies_APartialCopyIsAnErrorThatSaysWhatWasDone(t *tes
 // A release that fails after a complete copy is an error that says the
 // transport of copies is filled and why it was not released.
 func TestCopyToTransportOfCopies_AFailedReleaseIsAnError(t *testing.T) {
-	src := transportXML("TR-SRC", "demo", "D", map[string][]string{"TR-TASK1": {"ZDEMO_A"}})
+	src := transportXML("TRXK900121", "demo", "D", map[string][]string{"TRXK900123": {"ZDEMO_A"}})
 	client, ts := newTocClient(t, src)
 	ts.mu.Lock()
 	ts.failRelease = true
 	ts.mu.Unlock()
 
-	res, err := client.copyToTransportOfCopies(context.Background(), &fakeBridge{}, "TR-SRC",
+	res, err := client.copyToTransportOfCopies(context.Background(), &fakeBridge{}, "TRXK900121",
 		TransportOfCopiesOptions{Target: "QAS", Release: true})
 	if err == nil {
 		t.Fatal("a failed release was reported as success")
@@ -330,7 +330,7 @@ func TestCopyToTransportOfCopies_AFailedReleaseIsAnError(t *testing.T) {
 	if len(res.CopiedFrom) != 1 || len(res.Failed) != 0 {
 		t.Errorf("copied %v failed %+v, want the copy itself complete", res.CopiedFrom, res.Failed)
 	}
-	for _, want := range []string{"TR-TOC", "R3TR PROG ZDEMO_A", "release: failed"} {
+	for _, want := range []string{"TRXK900125", "R3TR PROG ZDEMO_A", "release: failed"} {
 		if !strings.Contains(err.Error(), want) {
 			t.Errorf("error lacks %q: %v", want, err)
 		}
@@ -349,7 +349,7 @@ func requestLevelXML(task []string, own, aggregate bool) string {
 	}
 	for _, e := range []string{
 		`<tm:abap_object tm:pgmid="R3TR" tm:type="TABU" tm:name="ZREQ_CONF"/>`,
-		`<tm:abap_object tm:pgmid="CORR" tm:type="RELE" tm:name="TR-SRC"/>`,
+		`<tm:abap_object tm:pgmid="CORR" tm:type="RELE" tm:name="TRXK900121"/>`,
 	} {
 		if aggregate {
 			all.WriteString(e)
@@ -360,10 +360,10 @@ func requestLevelXML(task []string, own, aggregate bool) string {
 	}
 	tasks := ""
 	if len(task) > 0 {
-		tasks = `<tm:task tm:number="TR-TASK1" tm:parent="TR-SRC" tm:owner="TESTUSER" tm:status="D">` + tk.String() + `</tm:task>`
+		tasks = `<tm:task tm:number="TRXK900123" tm:parent="TRXK900121" tm:owner="TESTUSER" tm:status="D">` + tk.String() + `</tm:task>`
 	}
 	return `<?xml version="1.0" encoding="utf-8"?><tm:root xmlns:tm="http://www.sap.com/cts/adt/tm">` +
-		`<tm:request tm:number="TR-SRC" tm:owner="TESTUSER" tm:desc="demo" tm:type="K" tm:status="D">` +
+		`<tm:request tm:number="TRXK900121" tm:owner="TESTUSER" tm:desc="demo" tm:type="K" tm:status="D">` +
 		req.String() + `<tm:all_objects>` + all.String() + `</tm:all_objects>` + tasks + `</tm:request></tm:root>`
 }
 
@@ -374,12 +374,12 @@ func TestCopyToTransportOfCopies_RequestLevelEntriesAreSkippedWithANote(t *testi
 		t.Run(fmt.Sprintf("apart=%v aggregated=%v", c.own, c.aggregate), func(t *testing.T) {
 			client, _ := newTocClient(t, requestLevelXML([]string{"ZDEMO_A"}, c.own, c.aggregate))
 			bridge := &fakeBridge{}
-			res, err := client.copyToTransportOfCopies(context.Background(), bridge, "TR-SRC", TransportOfCopiesOptions{Target: "QAS"})
+			res, err := client.copyToTransportOfCopies(context.Background(), bridge, "TRXK900121", TransportOfCopiesOptions{Target: "QAS"})
 			if err != nil {
 				t.Fatalf("copyToTransportOfCopies: %v", err)
 			}
-			if got := copiedFrom(bridge); len(got) != 1 || got[0] != "TR-TASK1" {
-				t.Errorf("copied from %v, want only [TR-TASK1]", got)
+			if got := copiedFrom(bridge); len(got) != 1 || got[0] != "TRXK900123" {
+				t.Errorf("copied from %v, want only [TRXK900123]", got)
 			}
 			skipped := map[string]string{}
 			for _, s := range res.Skipped {
@@ -391,7 +391,7 @@ func TestCopyToTransportOfCopies_RequestLevelEntriesAreSkippedWithANote(t *testi
 			if r := skipped["R3TR TABU ZREQ_CONF"]; !strings.Contains(r, "in no task") {
 				t.Errorf("object entry skipped as %q, want the in-no-task note", r)
 			}
-			if r := skipped["CORR RELE TR-SRC"]; !strings.Contains(r, "request attribute") {
+			if r := skipped["CORR RELE TRXK900121"]; !strings.Contains(r, "request attribute") {
 				t.Errorf("CORR entry skipped as %q, want the request-attribute note", r)
 			}
 			if _, ok := skipped["R3TR PROG ZDEMO_A"]; ok {
@@ -405,11 +405,11 @@ func TestCopyToTransportOfCopies_RequestLevelEntriesAreSkippedWithANote(t *testi
 // says which entries it did not copy, instead of "holds no objects".
 func TestCopyToTransportOfCopies_OnlyRequestLevelEntriesRefusesNamingThem(t *testing.T) {
 	client, ts := newTocClient(t, requestLevelXML(nil, true, true))
-	_, err := client.copyToTransportOfCopies(context.Background(), &fakeBridge{}, "TR-SRC", TransportOfCopiesOptions{Target: "QAS"})
+	_, err := client.copyToTransportOfCopies(context.Background(), &fakeBridge{}, "TRXK900121", TransportOfCopiesOptions{Target: "QAS"})
 	if err == nil {
 		t.Fatal("created a transport of copies with none of the request's entries")
 	}
-	for _, want := range []string{"R3TR TABU ZREQ_CONF", "CORR RELE TR-SRC"} {
+	for _, want := range []string{"R3TR TABU ZREQ_CONF", "CORR RELE TRXK900121"} {
 		if !strings.Contains(err.Error(), want) {
 			t.Errorf("error lacks %q: %v", want, err)
 		}
@@ -428,9 +428,9 @@ func entriesXML(entries ...string) string {
 		fmt.Fprintf(&objs, `<tm:abap_object tm:pgmid="%s" tm:type="%s" tm:name="%s"/>`, f[0], f[1], f[2])
 	}
 	return `<?xml version="1.0" encoding="utf-8"?><tm:root xmlns:tm="http://www.sap.com/cts/adt/tm">` +
-		`<tm:request tm:number="TR-SRC" tm:owner="TESTUSER" tm:desc="demo" tm:type="K" tm:status="D">` +
+		`<tm:request tm:number="TRXK900121" tm:owner="TESTUSER" tm:desc="demo" tm:type="K" tm:status="D">` +
 		`<tm:all_objects>` + objs.String() + `</tm:all_objects>` +
-		`<tm:task tm:number="TR-TASK1" tm:parent="TR-SRC" tm:owner="TESTUSER" tm:status="D">` + objs.String() + `</tm:task>` +
+		`<tm:task tm:number="TRXK900123" tm:parent="TRXK900121" tm:owner="TESTUSER" tm:status="D">` + objs.String() + `</tm:task>` +
 		`</tm:request></tm:root>`
 }
 
@@ -452,7 +452,7 @@ func TestCopyToTransportOfCopies_RefusesObjectsOutsideTheAllowedPackages(t *test
 	}
 	bridge := &fakeBridge{}
 
-	_, err := client.copyToTransportOfCopies(context.Background(), bridge, "TR-SRC", TransportOfCopiesOptions{Target: "QAS"})
+	_, err := client.copyToTransportOfCopies(context.Background(), bridge, "TRXK900121", TransportOfCopiesOptions{Target: "QAS"})
 	if err == nil {
 		t.Fatal("copied objects from packages outside the whitelist")
 	}
@@ -479,7 +479,7 @@ func TestCopyToTransportOfCopies_AllowedPackagesPass(t *testing.T) {
 		"ZDEMO_OK": {"PROG/P", "ZDEMO_PKG"},
 		"ZCL_DEMO": {"CLAS/OC", "ZDEMO_PKG"},
 	}
-	if _, err := client.copyToTransportOfCopies(context.Background(), &fakeBridge{}, "TR-SRC", TransportOfCopiesOptions{Target: "QAS"}); err != nil {
+	if _, err := client.copyToTransportOfCopies(context.Background(), &fakeBridge{}, "TRXK900121", TransportOfCopiesOptions{Target: "QAS"}); err != nil {
 		t.Fatalf("refused objects inside the whitelist: %v", err)
 	}
 	// The class is looked up once for its two LIMU entries.
@@ -496,7 +496,7 @@ func TestCopyToTransportOfCopies_TableContentsAreNotPackageChecked(t *testing.T)
 	src := entriesXML("R3TR CLAS ZCL_DEMO", "R3TR TABU PPFTFLTCO1", "R3TR TDAT ZDEMO_V_CUST")
 	client, ts := newTocClient(t, src, WithAllowedPackages("ZDEMO*"))
 	ts.objects = map[string][2]string{"ZCL_DEMO": {"CLAS/OC", "ZDEMO_PKG"}}
-	res, err := client.copyToTransportOfCopies(context.Background(), &fakeBridge{}, "TR-SRC", TransportOfCopiesOptions{Target: "QAS"})
+	res, err := client.copyToTransportOfCopies(context.Background(), &fakeBridge{}, "TRXK900121", TransportOfCopiesOptions{Target: "QAS"})
 	if err != nil {
 		t.Fatalf("refused a copy holding table contents: %v", err)
 	}
@@ -513,7 +513,7 @@ func TestCopyToTransportOfCopies_TableContentsDoNotHideAForeignObject(t *testing
 	src := entriesXML("R3TR TABU PPFTFLTCO1", "R3TR PROG ZSAP_OTHER")
 	client, ts := newTocClient(t, src, WithAllowedPackages("ZDEMO*"))
 	ts.objects = map[string][2]string{"ZSAP_OTHER": {"PROG/P", "ZOTHER_PKG"}}
-	_, err := client.copyToTransportOfCopies(context.Background(), &fakeBridge{}, "TR-SRC", TransportOfCopiesOptions{Target: "QAS"})
+	_, err := client.copyToTransportOfCopies(context.Background(), &fakeBridge{}, "TRXK900121", TransportOfCopiesOptions{Target: "QAS"})
 	if err == nil || !strings.Contains(err.Error(), "ZSAP_OTHER") || strings.Contains(err.Error(), "PPFTFLTCO1") {
 		t.Errorf("err = %v, want a refusal naming ZSAP_OTHER only", err)
 	}
@@ -525,7 +525,7 @@ func TestCopyToTransportOfCopies_TableContentsDoNotHideAForeignObject(t *testing
 // Without a whitelist nothing changes: no package lookup is sent.
 func TestCopyToTransportOfCopies_NoWhitelistSendsNoLookup(t *testing.T) {
 	client, ts := newTocClient(t, entriesXML("R3TR PROG ZSAP_OTHER", "LIMU FUNC Z_SOME_FM"))
-	if _, err := client.copyToTransportOfCopies(context.Background(), &fakeBridge{}, "TR-SRC", TransportOfCopiesOptions{Target: "QAS"}); err != nil {
+	if _, err := client.copyToTransportOfCopies(context.Background(), &fakeBridge{}, "TRXK900121", TransportOfCopiesOptions{Target: "QAS"}); err != nil {
 		t.Fatalf("copyToTransportOfCopies: %v", err)
 	}
 	if len(ts.searches) != 0 {

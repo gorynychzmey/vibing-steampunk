@@ -97,6 +97,11 @@ func runLua(cmd *cobra.Command, args []string) error {
 	// is not; this hands the engine one when it is wanted and costs nothing when
 	// it is not.
 	engine.SetDebuggerFactory(func(ctx context.Context) (*saprfc.Debugger, func(), error) {
+		// Opened only when a script debugs, and refused before anything is
+		// dialled where debugging is not granted.
+		if err := cliDebugGate(params, "LuaDebug"); err != nil {
+			return nil, nil, err
+		}
 		dest, err := rfcDestinationFor(cmd)
 		if err == nil {
 			c, derr := saprfc.OpenWithTimeout(ctx, dest, 5*time.Minute)

@@ -130,7 +130,7 @@ func TestUpdateSource_SelfLockPassesTransport(t *testing.T) {
 	req.Params.Arguments = map[string]any{
 		"object_url": "/sap/bc/adt/programs/programs/zdemo",
 		"source":     "REPORT zdemo.",
-		"transport":  "TR-EXAMPLE",
+		"transport":  "TRXK900104",
 	}
 	res, err := s.handleUpdateSource(context.Background(), req)
 	if err != nil {
@@ -146,8 +146,8 @@ func TestUpdateSource_SelfLockPassesTransport(t *testing.T) {
 		t.Fatal("UpdateSource without a lock_handle took no lock")
 	}
 	for _, got := range lockCorrNr {
-		if got != "TR-EXAMPLE" {
-			t.Errorf("LOCK carried corrNr=%q, want TR-EXAMPLE", got)
+		if got != "TRXK900104" {
+			t.Errorf("LOCK carried corrNr=%q, want TRXK900104", got)
 		}
 	}
 }

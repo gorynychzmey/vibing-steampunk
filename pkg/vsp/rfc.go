@@ -143,6 +143,12 @@ a request names a path, not an object, so the restrictions cannot be checked.`,
 	SilenceUsage: true,
 	RunE: func(cmd *cobra.Command, args []string) error {
 		req := saprfc.ADTRequest{Method: args[0], URI: args[1]}
+		// The debugger is debugging whatever the method.
+		if strings.Contains(strings.ToLower(req.URI), "/debugger") {
+			if err := cliDebugGateCmd(cmd, "RFCADT debugger"); err != nil {
+				return err
+			}
+		}
 		if !rfcADTReadMethod(req.Method) {
 			if err := rfcRawWriteGate(cmd, req.Method, req.URI); err != nil {
 				return err
@@ -476,6 +482,38 @@ func rfcFreeSQLGate(cmd *cobra.Command, where string) error {
 // read_only in .vsp.json, or SAP_READ_ONLY.
 func cliReadOnly(params *systemParams) bool {
 	return params.ReadOnly || envFlag("SAP_READ_ONLY")
+}
+
+// cliDebugGate is the debugging check (OpDebug) the MCP server applies, for a
+// CLI command that opens a debug session: refused on a read-only system, and
+// where --disallowed-ops refuses changes, unless --allowed-ops (or
+// SAP_ALLOWED_OPS) names B.
+func cliDebugGate(params *systemParams, opName string) error {
+	allowed, disallowed := cfg.AllowedOps, cfg.DisallowedOps
+	if allowed == "" {
+		allowed = os.Getenv("SAP_ALLOWED_OPS")
+	}
+	// The grant counts only from --allowed-ops or the real environment, never
+	// from a project's .env (a value equal to the variable is taken as read
+	// from it).
+	if err := checkDebugGrantSource(allowed, allowed != os.Getenv("SAP_ALLOWED_OPS")); err != nil {
+		return err
+	}
+	allowed = strings.TrimSpace(allowed)
+	if disallowed == "" {
+		disallowed = strings.TrimSpace(os.Getenv("SAP_DISALLOWED_OPS"))
+	}
+	safety := adt.SafetyConfig{ReadOnly: cliReadOnly(params), AllowedOps: allowed, DisallowedOps: disallowed}
+	return safety.CheckOperation(adt.OpDebug, opName)
+}
+
+// cliDebugGateCmd is cliDebugGate for the system cmd selects.
+func cliDebugGateCmd(cmd *cobra.Command, opName string) error {
+	params, err := resolveSystemParams(cmd)
+	if err != nil {
+		return err
+	}
+	return cliDebugGate(params, opName)
 }
 
 // cliWorkflowGate is the workflow-operation check the MCP server applies to

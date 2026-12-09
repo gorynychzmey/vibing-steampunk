@@ -241,7 +241,7 @@ func TestRetireProxyContext_NotSentWhileAnotherLockIsHeld(t *testing.T) {
 	client := newStubbedClient(t, rec, func(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusOK)
 	}, WithProxyContextIDGuard())
-	client.noteLockOpened("OTHER-HANDLE")
+	client.noteLockOpened("OTHER-HANDLE", "")
 
 	if err := client.transport.retireProxyContext(context.Background()); err == nil {
 		t.Error("retirement reported as confirmed while another lock is held")
@@ -258,7 +258,7 @@ func TestDeleteObjectGated_AnotherLockHeldUnlocksInsteadOfRetiring(t *testing.T)
 	rec := &adtRecorder{}
 	client := newStubbedClient(t, rec, proxyRoute(http.StatusOK, http.StatusOK, ""),
 		WithAllowedPackages("$ZDEMO"), WithProxyContextIDGuard())
-	client.noteLockOpened("OTHER-HANDLE")
+	client.noteLockOpened("OTHER-HANDLE", "")
 
 	note, err := client.DeleteObjectGated(context.Background(), cleanupTestURI, "")
 	if err != nil || note != "" {

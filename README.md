@@ -189,7 +189,7 @@ installed on the server.
   (`zcl_x.clas.abap`, `zrep.prog.abap`, `zgrp.fugr.z_fm.abap`, ...). Stack frames
   open the local file when it is under `sourceRoot`. Otherwise the source is read
   from SAP.
-- **Read-only systems:** you can still debug, but you can't change variables.
+- **Read-only systems:** debugging is refused unless it is granted by name: `--allowed-ops` (or `SAP_ALLOWED_OPS`) listing `B`. Variables still cannot be changed there.
 
 VS Code: until the vsp extension ships, any extension can declare the adapter in
 its `package.json`. The `launch.json` entry then uses that type:
@@ -1330,8 +1330,14 @@ only) still applies. A per-call `host`, `sysnr` or `port` on
 `SAP(action="rfc")` that differs from the server's own gateway is refused, so
 the configured RFC credentials never go to a caller-chosen destination.
 
-**Known gaps** (not gated by `--read-only` yet): setting and deleting
-breakpoints, debugger stepping, starting an AMDP debug session, arming and
+**Since then:** debugging (breakpoints, listeners, attaching, stepping, AMDP
+sessions; MCP, the CLI debug commands, `vsp dap`, `vsp trace unit` and Lua) is
+its own operation `B`, refused under `--read-only` and where changes are
+disallowed unless `--allowed-ops` names `B`; and test and check runs (ABAP
+Unit, coverage, ATC, the test and ATC parts of health analysis) are operation
+`T`, refused under `--read-only`. See CHANGELOG.
+
+**Known gaps** (not gated by `--read-only` yet): arming and
 removing traces (`vsp trace run` without `--call`, `vsp trace rm`), and the
 per-call RFC `user` override, which can still try other users' logons with the
 configured password and so risks locking an account. The name mask of
