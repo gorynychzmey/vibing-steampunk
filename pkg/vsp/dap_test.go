@@ -158,7 +158,7 @@ func TestDAPOpenerUsesVspConfig(t *testing.T) {
 		!strings.Contains(err.Error(), "debugging") {
 		t.Fatalf("read-only system without the debug grant: want a refusal, got %v", err)
 	}
-	t.Setenv("SAP_ALLOWED_OPS", "RSQIB")
+	withShellAllowedOps(t, "RSQIB", true)
 	sess, err = open(context.Background(), dap.LaunchArgs{System: "prd", User: "someone", ListenSeconds: 60})
 	if err != nil {
 		t.Fatal(err)
@@ -181,7 +181,7 @@ func TestDAPReadOnlyFlagAndEnv(t *testing.T) {
 	if _, err = dapOpener(dapCmd)(context.Background(), dap.LaunchArgs{ListenSeconds: 60}); err == nil {
 		t.Fatal("SAP_READ_ONLY without the debug grant: want a refusal")
 	}
-	t.Setenv("SAP_ALLOWED_OPS", "B")
+	withShellAllowedOps(t, "B", true)
 	sess, err = dapOpener(dapCmd)(context.Background(), dap.LaunchArgs{ListenSeconds: 60})
 	if err != nil || !sess.ReadOnly {
 		t.Fatalf("SAP_READ_ONLY: %+v %v", sess, err)

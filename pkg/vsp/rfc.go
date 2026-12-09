@@ -476,8 +476,15 @@ func cliReadOnly(params *systemParams) bool {
 func cliDebugGate(params *systemParams, opName string) error {
 	allowed, disallowed := cfg.AllowedOps, cfg.DisallowedOps
 	if allowed == "" {
-		allowed = strings.TrimSpace(os.Getenv("SAP_ALLOWED_OPS"))
+		allowed = os.Getenv("SAP_ALLOWED_OPS")
 	}
+	// The grant counts only from --allowed-ops or the real environment, never
+	// from a project's .env (a value equal to the variable is taken as read
+	// from it).
+	if err := checkDebugGrantSource(allowed, allowed != os.Getenv("SAP_ALLOWED_OPS")); err != nil {
+		return err
+	}
+	allowed = strings.TrimSpace(allowed)
 	if disallowed == "" {
 		disallowed = strings.TrimSpace(os.Getenv("SAP_DISALLOWED_OPS"))
 	}

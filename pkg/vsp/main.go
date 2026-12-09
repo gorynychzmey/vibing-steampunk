@@ -256,6 +256,9 @@ func runServer(cmd *cobra.Command, args []string) error {
 	if transportCmdErr != nil {
 		return transportCmdErr
 	}
+	if allowedOpsErr != nil {
+		return allowedOpsErr
+	}
 	if err := transportCmdConflicts(cmd); err != nil {
 		cmd.SilenceUsage = true
 		return err
@@ -549,6 +552,7 @@ func resolveConfig(cmd *cobra.Command) {
 	if !cmd.Flags().Changed("allowed-ops") {
 		cfg.AllowedOps = viper.GetString("ALLOWED_OPS")
 	}
+	allowedOpsErr = checkDebugGrantSource(cfg.AllowedOps, cmd.Flags().Changed("allowed-ops"))
 	if !cmd.Flags().Changed("disallowed-ops") {
 		cfg.DisallowedOps = viper.GetString("DISALLOWED_OPS")
 	}
