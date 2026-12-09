@@ -90,8 +90,9 @@ func transportCmdConflicts(cmd *cobra.Command) error {
 		found = append(found, "user/password")
 	}
 	flagOrEnv := func(flag, key string) bool {
-		if f := cmd.Flags().Lookup(flag); f != nil && f.Changed && f.Value.String() != "" && f.Value.String() != "false" {
-			return true
+		if f := cmd.Flags().Lookup(flag); f != nil && f.Changed {
+			// Given on the command line, the flag decides, false included.
+			return f.Value.String() != "" && f.Value.String() != "false"
 		}
 		v := strings.TrimSpace(viper.GetString(key))
 		return v != "" && !strings.EqualFold(v, "false")

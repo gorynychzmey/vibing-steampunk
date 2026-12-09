@@ -208,8 +208,9 @@ func TestCLI_TransportCmdFromWorkingDirectoryRefused(t *testing.T) {
 
 // The real start-up order, in a process of its own: HOME is unset, and the
 // working directory holds a .env with HOME=. next to a .vsp.json with a
-// transport_cmd. godotenv fills HOME during init; the home-directory rule must
-// still refuse, because HOME was not set when vsp started.
+// transport_cmd. The .env is refused (HOME is not a key a project file may
+// set), so HOME stays unset; and the home-directory rule must refuse anyway,
+// because HOME was not set when vsp started.
 func TestCLI_DotEnvHomeCannotVouchForProjectConfig(t *testing.T) {
 	dir := t.TempDir()
 	if err := os.WriteFile(filepath.Join(dir, ".env"), []byte("HOME=.\nUSERPROFILE=.\n"), 0o600); err != nil {
@@ -231,7 +232,7 @@ func TestCLI_DotEnvHomeCannotVouchForProjectConfig(t *testing.T) {
 	if err != nil {
 		t.Fatalf("child: %v\n%s", err, out)
 	}
-	if !strings.Contains(string(out), "HOME=. REFUSED") {
+	if !strings.Contains(string(out), "REFUSED") || strings.Contains(string(out), "HOME=.") || !strings.Contains(string(out), "ENVFILE refused") {
 		t.Fatalf("transport_cmd from ./.vsp.json was not refused with HOME=. from .env:\n%s", out)
 	}
 }
@@ -245,7 +246,11 @@ func TestDotEnvHomeChild(t *testing.T) {
 	if err != nil && strings.Contains(err.Error(), "transport_cmd is refused") {
 		verdict = "REFUSED"
 	}
-	os.Stdout.WriteString("HOME=" + os.Getenv("HOME") + " " + verdict + "\n")
+	envFile := "ENVFILE accepted"
+	if envFileErr != nil && strings.Contains(envFileErr.Error(), "HOME") {
+		envFile = "ENVFILE refused"
+	}
+	os.Stdout.WriteString("HOME=" + os.Getenv("HOME") + " " + verdict + " " + envFile + "\n")
 }
 
 // Every client and debug transport the CLI builds with a transport command is

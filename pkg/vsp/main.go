@@ -12,7 +12,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/joho/godotenv"
 	"github.com/oisee/vibing-steampunk/internal/mcp"
 	"github.com/oisee/vibing-steampunk/pkg/adt"
 	"github.com/oisee/vibing-steampunk/pkg/config"
@@ -53,7 +52,7 @@ Two modes of operation:
                         Multi-system profiles. Useful for scripts and pipelines.
 
 Quick start:
-  # 1. MCP server (reads .env or SAP_* env vars)
+  # 1. MCP server (reads SAP_* env vars, or a file named with VSP_ENV_FILE)
   vsp --url https://host:44300 --user dev --password secret
 
   # 2. CLI mode with saved system profile
@@ -72,7 +71,8 @@ Quick start:
   vsp --url https://sidecar.invalid --transport-cmd /opt/tools/adt-helper
 
 Configuration files:
-  .env          Default SAP connection (MCP server mode). SAP_URL, SAP_USER, etc.
+  VSP_ENV_FILE  Names a file with the default SAP connection (MCP server mode).
+                A .env in the working directory may only set harmless keys.
   .vsp.json     Multi-system profiles for CLI mode (vsp -s dev, vsp -s prod).
   .mcp.json     MCP server entries for Claude Desktop / other MCP clients.
 
@@ -82,10 +82,16 @@ Configuration files:
   vsp config vsp-to-mcp Export .vsp.json systems to .mcp.json format
   vsp config tools      Manage per-tool visibility in .vsp.json
 
-Configuration priority: CLI flags > env vars > .env file > defaults
+Configuration priority: CLI flags > env vars > environment file > defaults
 Ready-to-use configs for 8 AI agents: docs/cli-agents/`,
 	Version: fmt.Sprintf("%s (commit: %s, built: %s)", Version, Commit, BuildDate),
 	PersistentPreRunE: func(cmd *cobra.Command, args []string) error {
+		// A refused environment file stops every command before it reads
+		// any configuration.
+		if envFileErr != nil {
+			cmd.SilenceUsage = true
+			return envFileErr
+		}
 		// Also check SAP_VERBOSE env var (viper reads it, but resolveConfig
 		// is only called for the MCP server mode, so we check it here too)
 		if !cfg.Verbose {
@@ -107,8 +113,9 @@ Ready-to-use configs for 8 AI agents: docs/cli-agents/`,
 }
 
 func init() {
-	// Load .env file if it exists
-	_ = godotenv.Load()
+	// The environment file: VSP_ENV_FILE whole, else ./.env restricted to
+	// keys that cannot redirect, re-credential or run anything (dotenv.go).
+	loadEnvFile()
 
 	// Service URL
 	rootCmd.Flags().StringVar(&cfg.BaseURL, "url", "", "SAP system URL (e.g., https://host:44300)")
@@ -320,6 +327,13 @@ func runServer(cmd *cobra.Command, args []string) error {
 	}
 
 	logServerLogon(os.Stderr, cfg, startupSystems, userFlag)
+	if len(cfg.TransportCmd) == 0 {
+		sp := systemsPath
+		if startupSystems != nil && startupSystems.Source() != "" {
+			sp = startupSystems.Source()
+		}
+		logServerConnection(os.Stderr, cfg, gatherConnectionFacts(cmd, cfg, sp))
+	}
 
 	if cfg.Verbose {
 		fmt.Fprintf(os.Stderr, "[VERBOSE] Starting vsp server\n")
@@ -504,10 +518,8 @@ func resolveConfig(cmd *cobra.Command) {
 	// Cookie auth takes precedence over basic auth since it's more explicit
 	cookieAuthViaCLI := cmd.Flags().Changed("cookie-file") || cmd.Flags().Changed("cookie-string")
 	cookieAuthViaEnv := viper.GetString("COOKIE_FILE") != "" || viper.GetString("COOKIE_STRING") != ""
-	browserAuth, _ := cmd.Flags().GetBool("browser-auth")
-	hasBrowserAuth := browserAuth || viper.GetBool("BROWSER_AUTH")
-	samlAuth, _ := cmd.Flags().GetBool("saml-auth")
-	hasSAMLAuth := samlAuth || viper.GetBool("SAML_AUTH")
+	hasBrowserAuth := flagOrEnvBool(cmd, "browser-auth", "BROWSER_AUTH")
+	hasSAMLAuth := flagOrEnvBool(cmd, "saml-auth", "SAML_AUTH")
 	hasCookieAuth := cookieAuthViaCLI || cookieAuthViaEnv || hasBrowserAuth || hasSAMLAuth || ssoRequested(cmd)
 
 	// Transport command: --transport-cmd/--transport-arg > SAP_TRANSPORT_CMD
@@ -750,8 +762,7 @@ func validateConfig() error {
 }
 
 func processBrowserAuth(cmd *cobra.Command) error {
-	browserAuth, _ := cmd.Flags().GetBool("browser-auth")
-	if !browserAuth && !viper.GetBool("BROWSER_AUTH") {
+	if !flagOrEnvBool(cmd, "browser-auth", "BROWSER_AUTH") {
 		return nil
 	}
 
@@ -807,8 +818,19 @@ func processBrowserAuth(cmd *cobra.Command) error {
 
 // ssoRequested reports whether browser single sign-on was asked for.
 func ssoRequested(cmd *cobra.Command) bool {
-	sso, _ := cmd.Flags().GetBool("sso")
-	return sso || viper.GetBool("SSO")
+	return flagOrEnvBool(cmd, "sso", "SSO")
+}
+
+// flagOrEnvBool is a boolean flag, else its SAP_* variable. A flag given on
+// the command line wins in both directions: --saml-auth=false holds against
+// SAP_SAML_AUTH=true, so whoever starts vsp can set each switch explicitly
+// and be authoritative.
+func flagOrEnvBool(cmd *cobra.Command, flag, key string) bool {
+	if f := cmd.Flags().Lookup(flag); f != nil && f.Changed {
+		v, _ := cmd.Flags().GetBool(flag)
+		return v
+	}
+	return viper.GetBool(key)
 }
 
 // processSSOAuth sets up browser single sign-on for the server.
@@ -876,8 +898,7 @@ func processSSOAuth(cmd *cobra.Command) error {
 }
 
 func processSAMLAuth(cmd *cobra.Command) error {
-	samlAuth, _ := cmd.Flags().GetBool("saml-auth")
-	if !samlAuth && !viper.GetBool("SAML_AUTH") {
+	if !flagOrEnvBool(cmd, "saml-auth", "SAML_AUTH") {
 		return nil
 	}
 

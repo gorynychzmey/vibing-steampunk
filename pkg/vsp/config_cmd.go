@@ -32,12 +32,15 @@ var configCmd = &cobra.Command{
 
 vsp supports three configuration methods:
 
-1. .env file (or SAP_* env vars) - Default system for MCP server mode
+1. SAP_* env vars (or a file named with VSP_ENV_FILE) - Default system for MCP server mode
 2. .vsp.json - Multiple systems for CLI mode (vsp -s <system>)
 3. .mcp.json - Claude Desktop MCP server configuration
 
+A .env in the working directory may only set harmless keys (language, mode,
+verbosity, restrictions); load a file with credentials with VSP_ENV_FILE=<path>.
+
 Priority (highest to lowest):
-  CLI flags > Environment variables > .env file > Defaults
+  CLI flags > Environment variables > environment file > Defaults
 
 Use 'vsp config init' to create example configuration files.
 Use 'vsp config show' to display effective configuration.`,
@@ -136,12 +139,19 @@ func runConfigShow(cmd *cobra.Command, args []string) error {
 		fmt.Println("  (none set)")
 	}
 
-	// .env file
-	fmt.Println("\n.env File:")
-	if _, err := os.Stat(".env"); err == nil {
-		fmt.Println("  Found: .env")
-	} else {
-		fmt.Println("  Not found")
+	// Environment file
+	fmt.Println("\nEnvironment File:")
+	switch {
+	case envFileSource != "":
+		fmt.Printf("  Loaded: %s\n", envFileSource)
+	case envFileFromStart != "":
+		fmt.Printf("  VSP_ENV_FILE=%s (nothing applied)\n", envFileFromStart)
+	default:
+		if _, err := os.Stat(".env"); err == nil {
+			fmt.Println("  .env found, nothing applied (it may only set: " + allowedList() + "; name a file with VSP_ENV_FILE to load it whole)")
+		} else {
+			fmt.Println("  None (VSP_ENV_FILE not set, no .env)")
+		}
 	}
 
 	// Systems config
@@ -907,12 +917,14 @@ func GetFocusedToolNames() []string {
 // Example configuration files
 
 const envExample = `# vsp Environment Configuration
-# Copy this file to .env and fill in your SAP credentials.
+# Copy this file somewhere outside your projects, fill in your SAP credentials,
+# and point VSP_ENV_FILE at it (a .env in the working directory may not set
+# credentials or URLs, only language, mode, verbosity and restrictions).
 #
 # This is the DEFAULT system used when running vsp without --system flag.
 # For multiple systems, use .vsp.json instead.
 #
-# Priority: CLI flags > Environment variables > .env > Defaults
+# Priority: CLI flags > Environment variables > environment file > Defaults
 
 # SAP Connection (required)
 SAP_URL=http://your-sap-host:50000

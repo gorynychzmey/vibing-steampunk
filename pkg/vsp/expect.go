@@ -10,7 +10,6 @@ import (
 	"github.com/oisee/vibing-steampunk/pkg/adt"
 	"github.com/oisee/vibing-steampunk/pkg/config"
 	"github.com/spf13/cobra"
-	"github.com/spf13/viper"
 )
 
 // expectFlag is --expect: SID[.CLIENT][/USER] the connection must land on.
@@ -220,7 +219,5 @@ func (p *systemParams) pin() (*adt.IdentityPin, error) {
 // interactiveLogon reports a logon flow that runs before the server starts
 // and talks to SAP or an identity provider on its own: browser, SAML or SSO.
 func interactiveLogon(cmd *cobra.Command) bool {
-	browser, _ := cmd.Flags().GetBool("browser-auth")
-	saml, _ := cmd.Flags().GetBool("saml-auth")
-	return browser || saml || viper.GetBool("BROWSER_AUTH") || viper.GetBool("SAML_AUTH") || ssoRequested(cmd)
+	return flagOrEnvBool(cmd, "browser-auth", "BROWSER_AUTH") || flagOrEnvBool(cmd, "saml-auth", "SAML_AUTH") || ssoRequested(cmd)
 }
