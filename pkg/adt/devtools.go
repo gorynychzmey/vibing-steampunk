@@ -6,6 +6,7 @@ import (
 	"encoding/xml"
 	"fmt"
 	"net/http"
+	"net/url"
 	"os"
 	"regexp"
 	"sort"
@@ -809,14 +810,24 @@ func DefaultUnitTestFlags() UnitTestRunFlags {
 	}
 }
 
-// checkUnitTestRisk refuses a test run that includes test classes declared
-// RISK LEVEL DANGEROUS or CRITICAL under --read-only: such tests may change
-// persistent data or system settings, which is what the level says. Every
-// path that posts an ABAP Unit run (RunUnitTests, GetCodeCoverage) calls it.
-// Harmless runs are unchanged.
+// checkUnitTestRisk is the gate of every path that posts an ABAP Unit run
+// (RunUnitTests, GetCodeCoverage, and through them health analysis, traces
+// with tests, DSL and Lua runs). A run executes code on the system, so it is
+// a test operation (T), which --read-only refuses. Test classes declared
+// RISK LEVEL DANGEROUS or CRITICAL may change persistent data or system
+// settings -- that is what the level says -- so including them also needs
+// the right to change the system (U).
 func (c *Client) checkUnitTestRisk(flags *UnitTestRunFlags, opName string) error {
-	if flags != nil && (flags.Dangerous || flags.Critical) && c.config.Safety.ReadOnly && !c.config.Safety.DryRun {
-		return fmt.Errorf("operation '%s' with dangerous or critical tests is blocked: read-only mode enabled (run without include_dangerous)", opName)
+	if err := c.checkSafety(OpTest, opName); err != nil {
+		return err
+	}
+	if flags != nil && (flags.Dangerous || flags.Critical) {
+		if c.config.Safety.ReadOnly {
+			return fmt.Errorf("operation '%s' with dangerous or critical tests is blocked: read-only mode enabled (run without include_dangerous)", opName)
+		}
+		if err := c.checkSafety(OpUpdate, opName+" (dangerous or critical tests)"); err != nil {
+			return fmt.Errorf("%w: such tests may change data; run without include_dangerous", err)
+		}
 	}
 	return nil
 }
@@ -1227,6 +1238,10 @@ func parseATCCustomizing(data []byte) (*ATCCustomizing, error) {
 // GetATCCheckVariant retrieves the worklist ID for a check variant.
 // If variant is empty, uses the system default check variant.
 func (c *Client) GetATCCheckVariant(ctx context.Context, variant string) (string, error) {
+	// Creating the worklist is the first step of an ATC run.
+	if err := c.checkSafety(OpTest, "GetATCCheckVariant"); err != nil {
+		return "", err
+	}
 	if variant == "" {
 		// Get the default system check variant from customizing
 		cust, err := c.GetATCCustomizing(ctx)
@@ -1244,7 +1259,7 @@ func (c *Client) GetATCCheckVariant(ctx context.Context, variant string) (string
 		}
 	}
 
-	resp, err := c.transport.Request(ctx, fmt.Sprintf("/sap/bc/adt/atc/worklists?checkVariant=%s", variant), &RequestOptions{
+	resp, err := c.transport.Request(ctx, "/sap/bc/adt/atc/worklists?checkVariant="+url.QueryEscape(variant), &RequestOptions{
 		Method: http.MethodPost,
 		Accept: "text/plain",
 	})
@@ -1259,6 +1274,11 @@ func (c *Client) GetATCCheckVariant(ctx context.Context, variant string) (string
 // worklistID is from GetATCCheckVariant, objectURL is the ADT URL of the object.
 // maxResults limits the number of findings returned (default 100).
 func (c *Client) CreateATCRun(ctx context.Context, worklistID string, objectURL string, maxResults int) (*ATCRunResult, error) {
+	// An ATC run starts checks on the system and stores their findings: a
+	// check run (T), refused under --read-only.
+	if err := c.checkSafety(OpTest, "CreateATCRun"); err != nil {
+		return nil, err
+	}
 	if maxResults <= 0 {
 		maxResults = 100
 	}
@@ -1274,7 +1294,7 @@ func (c *Client) CreateATCRun(ctx context.Context, worklistID string, objectURL 
 	</objectSets>
 </atc:run>`, maxResults, objectURL)
 
-	resp, err := c.transport.Request(ctx, fmt.Sprintf("/sap/bc/adt/atc/runs?worklistId=%s", worklistID), &RequestOptions{
+	resp, err := c.transport.Request(ctx, "/sap/bc/adt/atc/runs?worklistId="+url.QueryEscape(worklistID), &RequestOptions{
 		Method:      http.MethodPost,
 		Body:        []byte(body),
 		ContentType: "application/xml",
@@ -1460,6 +1480,10 @@ func parseATCWorklist(data []byte) (*ATCWorklist, error) {
 // It combines GetATCCheckVariant, CreateATCRun, and GetATCWorklist into a single call.
 // variant can be empty to use the system default.
 func (c *Client) RunATCCheck(ctx context.Context, objectURL string, variant string, maxResults int) (*ATCWorklist, error) {
+	// Refused before the worklist is created.
+	if err := c.checkSafety(OpTest, "RunATCCheck"); err != nil {
+		return nil, err
+	}
 	// Get worklist ID for the variant
 	worklistID, err := c.GetATCCheckVariant(ctx, variant)
 	if err != nil {

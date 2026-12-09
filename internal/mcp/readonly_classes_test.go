@@ -54,9 +54,9 @@ func knownGap(k surfaceKind, why string) surfaceClass { return surfaceClass{Kind
 // kinds before it ships.
 var readOnlyClasses = map[string]surfaceClass{
 	// --- tools: reads ---
-	"tool AMDPGetBreakpoints":       clsRead,
-	"tool AMDPGetVariables":         clsRead,
-	"tool AMDPDebuggerStop":         clsRead, // ends this server's own AMDP session
+	"tool AMDPGetBreakpoints":       clsExecute, // refused under --read-only: debugging or a test/check run
+	"tool AMDPGetVariables":         clsExecute, // refused under --read-only: debugging or a test/check run
+	"tool AMDPDebuggerStop":         clsRead,    // ends this server's own AMDP session
 	"tool AnalyzeABAPCode":          clsRead,
 	"tool AnalyzeCallGraph":         clsRead,
 	"tool CheckBoundaries":          clsRead,
@@ -65,19 +65,19 @@ var readOnlyClasses = map[string]surfaceClass{
 	"tool CompareLanguages":         clsRead,
 	"tool CompareSource":            clsRead,
 	"tool CompareVersions":          clsRead,
-	"tool DebuggerAttach":           clsRead, // takes a stopped debuggee of this user; changes nothing in it
+	"tool DebuggerAttach":           clsExecute, // refused under --read-only: debugging or a test/check run
 	"tool DebuggerDetach":           clsRead,
-	"tool DebuggerGetStack":         clsRead,
-	"tool DebuggerGetVariables":     clsRead,
-	"tool DebuggerListen":           clsRead,
-	"tool ExportToFile":             clsRead, // writes a local file, not SAP
+	"tool DebuggerGetStack":         clsExecute, // refused under --read-only: debugging or a test/check run
+	"tool DebuggerGetVariables":     clsExecute, // refused under --read-only: debugging or a test/check run
+	"tool DebuggerListen":           clsExecute, // refused under --read-only: debugging or a test/check run
+	"tool ExportToFile":             clsRead,    // writes a local file, not SAP
 	"tool FindDefinition":           clsRead,
 	"tool FindReferences":           clsRead,
 	"tool GetAPIReleaseState":       clsRead,
 	"tool GetATCCustomizing":        clsRead,
 	"tool GetAbapHelp":              clsRead,
 	"tool GetAsyncResult":           clsRead,
-	"tool GetBreakpoints":           clsRead,
+	"tool GetBreakpoints":           clsExecute, // refused under --read-only: debugging or a test/check run
 	"tool GetCDSDependencies":       clsRead,
 	"tool GetCDSElementInfo":        clsRead,
 	"tool GetCDSImpactAnalysis":     clsRead,
@@ -89,7 +89,7 @@ var readOnlyClasses = map[string]surfaceClass{
 	"tool GetClassComponents":       clsRead,
 	"tool GetClassInclude":          clsRead,
 	"tool GetClassInfo":             clsRead,
-	"tool GetCodeCoverage":          clsRead, // harmless ABAP Unit only; dangerous runs are refused (#283)
+	"tool GetCodeCoverage":          clsExecute, // refused under --read-only: debugging or a test/check run
 	"tool GetConnectionInfo":        clsRead,
 	"tool GetContext":               clsRead,
 	"tool GetDataElementLabels":     clsRead,
@@ -138,12 +138,12 @@ var readOnlyClasses = map[string]surfaceClass{
 	"tool ListSQLTraces":            clsRead,
 	"tool ListTraces":               clsRead,
 	"tool ListTransports":           clsRead,
-	"tool PrettyPrint":              clsRead, // formats the source it is given; stores nothing
-	"tool RunATCCheck":              clsRead,
-	"tool RunQuery":                 clsRead, // free SQL is a read; --block-free-sql governs it, not --read-only
-	"tool RunUnitTests":             clsRead, // harmless ABAP Unit only; dangerous runs are refused (#283)
-	"tool SAP":                      clsRead, // the dispatcher; its actions are classified below
-	"tool SaveToFile":               clsRead, // writes a local file, not SAP
+	"tool PrettyPrint":              clsRead,    // formats the source it is given; stores nothing
+	"tool RunATCCheck":              clsExecute, // refused under --read-only: debugging or a test/check run
+	"tool RunQuery":                 clsRead,    // free SQL is a read; --block-free-sql governs it, not --read-only
+	"tool RunUnitTests":             clsExecute, // refused under --read-only: debugging or a test/check run
+	"tool SAP":                      clsRead,    // the dispatcher; its actions are classified below
+	"tool SaveToFile":               clsRead,    // writes a local file, not SAP
 	"tool SearchObject":             clsRead,
 	"tool SyntaxCheck":              clsRead,
 	"tool TraceExecution":           clsRead,
@@ -193,19 +193,19 @@ var readOnlyClasses = map[string]surfaceClass{
 	"tool WriteMessageClassTexts":   clsMutate,
 	"tool WriteProgram":             clsMutate,
 	"tool WriteSource":              clsMutate,
-	"tool SetBreakpoint":            knownGap(kindMutate, gapBreakpoints),
-	"tool DeleteBreakpoint":         knownGap(kindMutate, gapBreakpoints),
-	"tool AMDPSetBreakpoint":        knownGap(kindMutate, gapAMDP),
+	"tool SetBreakpoint":            clsMutate,
+	"tool DeleteBreakpoint":         clsMutate,
+	"tool AMDPSetBreakpoint":        clsMutate,
 
 	// --- tools: execution ---
 	"tool CallRFC":            clsExecute,
 	"tool ExecuteABAP":        clsExecute,
 	"tool RunReport":          clsExecute,
 	"tool RunReportAsync":     clsExecute,
-	"tool DebuggerStep":       knownGap(kindExecute, gapStepping),
-	"tool AMDPDebuggerStart":  knownGap(kindExecute, gapAMDP),
-	"tool AMDPDebuggerResume": knownGap(kindExecute, gapAMDP),
-	"tool AMDPDebuggerStep":   knownGap(kindExecute, gapAMDP),
+	"tool DebuggerStep":       clsExecute,
+	"tool AMDPDebuggerStart":  clsExecute,
+	"tool AMDPDebuggerResume": clsExecute,
+	"tool AMDPDebuggerStep":   clsExecute,
 
 	// --- SAP(): entry, help ---
 	"SAP info":        clsRead,
@@ -221,7 +221,7 @@ var readOnlyClasses = map[string]surfaceClass{
 	"SAP read CDS_DEPS": clsRead, "SAP read CDS_IMPACT": clsRead, "SAP read CDS_ELEMENTS": clsRead,
 	"SAP read TABL_CONTENTS": clsRead, "SAP read CHECK_RUN": clsRead, "SAP read API_STATE": clsRead,
 	"SAP read CLASS_INFO": clsRead, "SAP read UI5_APP": clsRead, "SAP read ENHANCEMENT_OPTIONS": clsRead,
-	"SAP read CLAS_INCLUDE": clsRead, "SAP read COVERAGE": clsRead, "SAP read UI5_LIST": clsRead,
+	"SAP read CLAS_INCLUDE": clsRead, "SAP read COVERAGE": clsExecute, "SAP read UI5_LIST": clsRead,
 	"SAP read UI5_FILE":                   clsRead,
 	"SAP read COVERAGE include_dangerous": clsExecute,
 	"SAP query TABL_CONTENTS":             clsRead, "SAP query SQL": clsRead, "SAP query SQL table": clsRead,
@@ -281,11 +281,11 @@ var readOnlyClasses = map[string]surfaceClass{
 	"SAP delete UI5_FILE": clsMutate, "SAP delete UI5_APP": clsMutate,
 
 	// --- SAP(): test ---
-	"SAP test unit":                        clsRead, // harmless ABAP Unit only (#283)
+	"SAP test unit":                        clsExecute, // refused under --read-only: debugging or a test/check run
 	"SAP test type=unit include_dangerous": clsExecute,
-	"SAP test type=atc":                    clsRead,
+	"SAP test type=atc":                    clsExecute, // refused under --read-only: debugging or a test/check run
 	"SAP test type=atc_customizing":        clsRead,
-	"SAP test ATC":                         clsRead,
+	"SAP test ATC":                         clsExecute, // refused under --read-only: debugging or a test/check run
 	"SAP test ATC_CUSTOMIZING":             clsRead,
 
 	// --- SAP(): analyze, switch-routed ---
@@ -331,7 +331,7 @@ var readOnlyClasses = map[string]surfaceClass{
 	"SAP analyze type=get_trace":           clsRead,
 	"SAP analyze type=graph_stats":         clsRead,
 	"SAP analyze type=group_dumps":         clsRead,
-	"SAP analyze type=health":              clsRead,
+	"SAP analyze type=health":              clsExecute, // refused under --read-only: debugging or a test/check run
 	"SAP analyze type=img_activity":        clsRead,
 	"SAP analyze type=img_search":          clsRead,
 	"SAP analyze type=impact":              clsRead,
@@ -356,28 +356,28 @@ var readOnlyClasses = map[string]surfaceClass{
 	"SAP lint":                             clsRead,
 
 	// --- SAP(): debug ---
-	"SAP debug AMDP_ADT_START":       knownGap(kindExecute, gapAMDP),
-	"SAP debug AMDP_ADT_BREAKPOINT":  knownGap(kindMutate, gapAMDP),
-	"SAP debug AMDP_ADT_AWAIT":       clsRead,
+	"SAP debug AMDP_ADT_START":       clsExecute,
+	"SAP debug AMDP_ADT_BREAKPOINT":  clsMutate,
+	"SAP debug AMDP_ADT_AWAIT":       clsExecute, // refused under --read-only: debugging or a test/check run
 	"SAP debug AMDP_ADT_STOP":        clsRead,
-	"SAP debug AMDP_START":           knownGap(kindExecute, gapAMDP),
-	"SAP debug AMDP_RESUME":          knownGap(kindExecute, gapAMDP),
+	"SAP debug AMDP_START":           clsExecute,
+	"SAP debug AMDP_RESUME":          clsExecute,
 	"SAP debug AMDP_STOP":            clsRead,
-	"SAP debug AMDP_STEP":            knownGap(kindExecute, gapAMDP),
-	"SAP debug AMDP_GET_VARIABLES":   clsRead,
-	"SAP debug AMDP_SET_BREAKPOINT":  knownGap(kindMutate, gapAMDP),
-	"SAP debug AMDP_GET_BREAKPOINTS": clsRead,
-	"SAP debug SET_BREAKPOINT":       knownGap(kindMutate, gapBreakpoints),
-	"SAP debug GET_BREAKPOINTS":      clsRead,
-	"SAP debug DELETE_BREAKPOINT":    knownGap(kindMutate, gapBreakpoints),
+	"SAP debug AMDP_STEP":            clsExecute,
+	"SAP debug AMDP_GET_VARIABLES":   clsExecute, // refused under --read-only: debugging or a test/check run
+	"SAP debug AMDP_SET_BREAKPOINT":  clsMutate,
+	"SAP debug AMDP_GET_BREAKPOINTS": clsExecute, // refused under --read-only: debugging or a test/check run
+	"SAP debug SET_BREAKPOINT":       clsMutate,
+	"SAP debug GET_BREAKPOINTS":      clsExecute, // refused under --read-only: debugging or a test/check run
+	"SAP debug DELETE_BREAKPOINT":    clsMutate,
 	"SAP debug CALL_RFC":             clsExecute,
 	"SAP debug MOVE":                 clsMutate,
-	"SAP debug LISTEN":               clsRead,
-	"SAP debug ATTACH":               clsRead,
+	"SAP debug LISTEN":               clsExecute, // refused under --read-only: debugging or a test/check run
+	"SAP debug ATTACH":               clsExecute, // refused under --read-only: debugging or a test/check run
 	"SAP debug DETACH":               clsRead,
-	"SAP debug STEP":                 knownGap(kindExecute, gapStepping),
-	"SAP debug GET_STACK":            clsRead,
-	"SAP debug GET_VARIABLES":        clsRead,
+	"SAP debug STEP":                 clsExecute,
+	"SAP debug GET_STACK":            clsExecute, // refused under --read-only: debugging or a test/check run
+	"SAP debug GET_VARIABLES":        clsExecute, // refused under --read-only: debugging or a test/check run
 	"SAP debug RUN_REPORT":           clsExecute,
 	"SAP debug RUN_REPORT_ASYNC":     clsExecute,
 	"SAP debug GET_ASYNC_RESULT":     clsRead,
@@ -470,16 +470,6 @@ var readOnlyClasses = map[string]surfaceClass{
 	"SAP revisions op=compare":        clsRead,
 	"SAP history":                     clsRead,
 }
-
-// The known gaps, each already named in the README's read-only notes.
-const (
-	gapBreakpoints = "setting and deleting breakpoints is not gated by --read-only (README, known gaps): " +
-		"a breakpoint changes no object or data, and refusing it would make the read-only debugger useless"
-	gapStepping = "debugger stepping is not gated by --read-only (README, known gaps): it advances a program " +
-		"somebody else started and stopped; whether that is execution under read-only is still open"
-	gapAMDP = "starting and driving an AMDP debug session is not gated by --read-only (README, known gaps); " +
-		"the session runs the procedure the user triggers, and its breakpoints are session state"
-)
 
 // --- tool arguments the names do not give away ---------------------------
 // toolArgOverrides are the few tools whose parameters have a shape the name
@@ -768,14 +758,13 @@ var packageGated = map[string]string{
 	"SAP edit CLAS include=testclasses":    "",
 	"SAP edit UPDATE_SOURCE class include": "",
 
-	"tool Activate":                gapActivationPackage,
-	"tool ActivateMultiple":        gapActivationPackage,
-	"tool CreateIAMApp":            gapActivationPackage + "; an IAM object that already exists goes straight to activation",
-	"tool LockObject":              "a MODIFY lock is checked as an operation but not against --allowed-packages; the write it precedes is",
-	"tool PublishServiceBinding":   "publishing a service binding is checked as an update (#283) but not against --allowed-packages: the binding's package needs a lookup",
-	"tool UnpublishServiceBinding": "unpublishing a service binding is checked as an update (#283) but not against --allowed-packages: the binding's package needs a lookup",
-	"tool SetTextElements":         "writes a program's texts through ZADT_VSP; refused under --read-only (#283), not checked against --allowed-packages: the program's package needs a lookup",
+	"tool Activate":                "",
+	"tool ActivateMultiple":        "",
+	"tool CreateIAMApp":            "",
+	"tool CreateBusinessCatalog":   "",
+	"tool AssignIAMAppToCatalog":   "",
+	"tool LockObject":              "", // every lock mode
+	"tool PublishServiceBinding":   "",
+	"tool UnpublishServiceBinding": "",
+	"tool SetTextElements":         "", // checked before ZADT_VSP is dialled
 }
-
-const gapActivationPackage = "activation is checked as an operation (A) but not against --allowed-packages: resolving each " +
-	"object's package would add a lookup to every write workflow's activation, and fail closed for objects the quick search cannot place"

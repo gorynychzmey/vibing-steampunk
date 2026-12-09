@@ -463,6 +463,31 @@ func cliReadOnly(params *systemParams) bool {
 	return params.ReadOnly || envFlag("SAP_READ_ONLY")
 }
 
+// cliDebugGate is the debugging check (OpDebug) the MCP server applies, for a
+// CLI command that opens a debug session: refused on a read-only system, and
+// where --disallowed-ops refuses changes, unless --allowed-ops (or
+// SAP_ALLOWED_OPS) names B.
+func cliDebugGate(params *systemParams, opName string) error {
+	allowed, disallowed := cfg.AllowedOps, cfg.DisallowedOps
+	if allowed == "" {
+		allowed = strings.TrimSpace(os.Getenv("SAP_ALLOWED_OPS"))
+	}
+	if disallowed == "" {
+		disallowed = strings.TrimSpace(os.Getenv("SAP_DISALLOWED_OPS"))
+	}
+	safety := adt.SafetyConfig{ReadOnly: cliReadOnly(params), AllowedOps: allowed, DisallowedOps: disallowed}
+	return safety.CheckOperation(adt.OpDebug, opName)
+}
+
+// cliDebugGateCmd is cliDebugGate for the system cmd selects.
+func cliDebugGateCmd(cmd *cobra.Command, opName string) error {
+	params, err := resolveSystemParams(cmd)
+	if err != nil {
+		return err
+	}
+	return cliDebugGate(params, opName)
+}
+
 // cliWorkflowGate is the workflow-operation check the MCP server applies to
 // rfc call and RunReport, for a CLI command on a system that may be read-only.
 func cliWorkflowGate(readOnly bool, opName string) error {

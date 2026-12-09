@@ -169,6 +169,7 @@ var fakeSearchKinds = []struct{ collection, typ string }{
 	{"ddic/tables", "TABL/DT"},
 	{"ddic/ddl/sources", "DDLS/DF"},
 	{"messageclass", "MSAG/N"},
+	{"businessservices/bindings", "SRVB/SVB"},
 }
 
 // fakeSearchHits answers a repository search for query with one hit per

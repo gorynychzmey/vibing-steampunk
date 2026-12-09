@@ -113,6 +113,9 @@ func runDebugUI(cmd *cobra.Command, args []string) error {
 	if err != nil {
 		return err
 	}
+	if err := cliDebugGate(params, "DebugUI"); err != nil {
+		return err
+	}
 	readOnly := cliReadOnly(params)
 
 	return withRFCDestTimeout(cmd, time.Duration(debugUITimeout)*time.Second, func(ctx context.Context, c *rfc.Client, dest saprfc.Params) error {

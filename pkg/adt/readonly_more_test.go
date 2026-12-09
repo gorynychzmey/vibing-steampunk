@@ -59,18 +59,19 @@ func TestSetPrettyPrinterSettings_RefusedUnderReadOnly(t *testing.T) {
 	})
 }
 
-// Under --read-only a unit test run is still allowed, but not one that
-// includes tests declared RISK LEVEL DANGEROUS or CRITICAL.
-func TestRunUnitTests_DangerousRefusedUnderReadOnly(t *testing.T) {
+// Under --read-only no unit test run is allowed: a run executes code on the
+// system, whatever risk level its classes declare.
+func TestRunUnitTests_RefusedUnderReadOnly(t *testing.T) {
 	ctx := context.Background()
-	for name, flags := range map[string]UnitTestRunFlags{
+	for name, flags := range map[string]*UnitTestRunFlags{
 		"dangerous": {Harmless: true, Dangerous: true, Short: true},
 		"critical":  {Harmless: true, Critical: true, Short: true},
+		"harmless":  nil,
 	} {
 		t.Run(name, func(t *testing.T) {
 			c, mock := readOnlyMockClient(true)
-			_, err := c.RunUnitTests(ctx, "/sap/bc/adt/oo/classes/zcl_demo", &flags)
-			if err == nil || !strings.Contains(err.Error(), "is blocked: read-only mode enabled") {
+			_, err := c.RunUnitTests(ctx, "/sap/bc/adt/oo/classes/zcl_demo", flags)
+			if err == nil || !strings.Contains(err.Error(), "read-only mode enabled") {
 				t.Fatalf("want a read-only refusal, got %v", err)
 			}
 			if len(mock.requests) != 0 {
@@ -78,16 +79,6 @@ func TestRunUnitTests_DangerousRefusedUnderReadOnly(t *testing.T) {
 			}
 		})
 	}
-	t.Run("harmless still runs", func(t *testing.T) {
-		c, mock := readOnlyMockClient(true)
-		_, err := c.RunUnitTests(ctx, "/sap/bc/adt/oo/classes/zcl_demo", nil)
-		if err != nil && strings.Contains(err.Error(), "blocked") {
-			t.Fatalf("an ordinary run was refused: %v", err)
-		}
-		if len(mock.requests) == 0 {
-			t.Error("an ordinary run never reached SAP")
-		}
-	})
 	t.Run("dangerous without read-only", func(t *testing.T) {
 		c, mock := readOnlyMockClient(false)
 		flags := UnitTestRunFlags{Harmless: true, Dangerous: true, Short: true}
@@ -97,6 +88,48 @@ func TestRunUnitTests_DangerousRefusedUnderReadOnly(t *testing.T) {
 		if len(mock.requests) == 0 {
 			t.Error("never reached SAP")
 		}
+	})
+}
+
+// The operation list governs test runs too: T disallowed refuses every run,
+// and U disallowed refuses one that includes dangerous or critical tests,
+// which may change data.
+func TestRunUnitTests_HonoursOperationList(t *testing.T) {
+	ctx := context.Background()
+	c, mock := readOnlyMockClient(false)
+	c.config.Safety.DisallowedOps = "T"
+	if _, err := c.RunUnitTests(ctx, "/sap/bc/adt/oo/classes/zcl_demo", nil); err == nil || !strings.Contains(err.Error(), "type T") {
+		t.Errorf("T disallowed: got %v", err)
+	}
+	if _, err := c.GetCodeCoverage(ctx, "/sap/bc/adt/oo/classes/zcl_demo", nil); err == nil {
+		t.Error("T disallowed: coverage ran")
+	}
+	if _, err := c.RunATCCheck(ctx, "/sap/bc/adt/oo/classes/zcl_demo", "", 10); err == nil {
+		t.Error("T disallowed: ATC ran")
+	}
+	if _, err := c.CreateATCRun(ctx, "WL", "/sap/bc/adt/oo/classes/zcl_demo", 10); err == nil {
+		t.Error("T disallowed: ATC run created")
+	}
+	c.config.Safety.DisallowedOps = "CDUAWL"
+	flags := UnitTestRunFlags{Harmless: true, Dangerous: true, Short: true}
+	if _, err := c.RunUnitTests(ctx, "/sap/bc/adt/oo/classes/zcl_demo", &flags); err == nil || !strings.Contains(err.Error(), "dangerous") {
+		t.Errorf("U disallowed, dangerous tests: got %v", err)
+	}
+	if len(mock.requests) != 0 {
+		t.Errorf("refused runs sent %d request(s)", len(mock.requests))
+	}
+}
+
+// An ATC run is refused under --read-only before the worklist is created.
+func TestATC_RefusedUnderReadOnly(t *testing.T) {
+	ctx := context.Background()
+	assertReadOnlyRefusal(t, func(c *Client) error {
+		_, err := c.RunATCCheck(ctx, "/sap/bc/adt/oo/classes/zcl_demo", "", 10)
+		return err
+	})
+	assertReadOnlyRefusal(t, func(c *Client) error {
+		_, err := c.GetATCCheckVariant(ctx, "DEFAULT")
+		return err
 	})
 }
 
@@ -136,17 +169,18 @@ func TestDebuggerSetVariableValue_RefusedUnderReadOnly(t *testing.T) {
 }
 
 // GetCodeCoverage posts the same ABAP Unit run as RunUnitTests, so it takes
-// the same rule: no dangerous or critical tests under --read-only.
-func TestGetCodeCoverage_DangerousRefusedUnderReadOnly(t *testing.T) {
+// the same rule: no run under --read-only.
+func TestGetCodeCoverage_RefusedUnderReadOnly(t *testing.T) {
 	ctx := context.Background()
-	for name, flags := range map[string]UnitTestRunFlags{
+	for name, flags := range map[string]*UnitTestRunFlags{
 		"dangerous": {Harmless: true, Dangerous: true, Short: true},
 		"critical":  {Harmless: true, Critical: true, Short: true},
+		"harmless":  nil,
 	} {
 		t.Run(name, func(t *testing.T) {
 			c, mock := readOnlyMockClient(true)
-			_, err := c.GetCodeCoverage(ctx, "/sap/bc/adt/oo/classes/zcl_demo", &flags)
-			if err == nil || !strings.Contains(err.Error(), "is blocked: read-only mode enabled") {
+			_, err := c.GetCodeCoverage(ctx, "/sap/bc/adt/oo/classes/zcl_demo", flags)
+			if err == nil || !strings.Contains(err.Error(), "read-only mode enabled") {
 				t.Fatalf("want a read-only refusal, got %v", err)
 			}
 			if len(mock.requests) != 0 {
@@ -154,13 +188,4 @@ func TestGetCodeCoverage_DangerousRefusedUnderReadOnly(t *testing.T) {
 			}
 		})
 	}
-	t.Run("harmless still runs", func(t *testing.T) {
-		c, mock := readOnlyMockClient(true)
-		if _, err := c.GetCodeCoverage(ctx, "/sap/bc/adt/oo/classes/zcl_demo", nil); err != nil && strings.Contains(err.Error(), "blocked") {
-			t.Fatalf("an ordinary coverage run was refused: %v", err)
-		}
-		if len(mock.requests) == 0 {
-			t.Error("an ordinary coverage run never reached SAP")
-		}
-	})
 }

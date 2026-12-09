@@ -164,6 +164,12 @@ func (s *Server) handleCreateBusinessCatalog(ctx context.Context, request mcp.Ca
 	// rather than collapsing into one opaque error.
 	steps := []string{}
 
+	// Checked first, so a refused create cannot fall through to the
+	// "already exists" path below.
+	if err := s.adtClient.Safety().CheckPackage(packageName); err != nil {
+		return newToolResultError(fmt.Sprintf("Failed to create business catalog: %v", err)), nil
+	}
+
 	if err := s.adtClient.CreateObject(ctx, adt.CreateObjectOptions{
 		ObjectType:  adt.ObjectTypeBusinessCatalog,
 		Name:        name,
@@ -304,6 +310,13 @@ func (s *Server) handleCreateIAMApp(ctx context.Context, request mcp.CallToolReq
 	appURL := adt.IAMAppURL(name)
 	steps := []string{}
 
+	// The package the app is meant to be in is checked before anything else:
+	// a refused create must not fall through to the "already exists" path,
+	// which goes on to activate and publish.
+	if err := s.adtClient.Safety().CheckPackage(packageName); err != nil {
+		return newToolResultError(fmt.Sprintf("Failed to create IAM app: %v", err)), nil
+	}
+
 	if err := s.adtClient.CreateObject(ctx, adt.CreateObjectOptions{
 		ObjectType:  adt.ObjectTypeIAMApp,
 		Name:        name,
@@ -418,6 +431,12 @@ func (s *Server) handleAssignIAMAppToCatalog(ctx context.Context, request mcp.Ca
 
 	assignURL := adt.CatalogAppAssignmentURL(name)
 	steps := []string{}
+
+	// Checked first, so a refused create cannot fall through to the
+	// "already exists" path below.
+	if err := s.adtClient.Safety().CheckPackage(packageName); err != nil {
+		return newToolResultError(fmt.Sprintf("Failed to create assignment %s: %v", name, err)), nil
+	}
 
 	if err := s.adtClient.CreateObject(ctx, adt.CreateObjectOptions{
 		ObjectType:        adt.ObjectTypeCatalogAppAssignment,

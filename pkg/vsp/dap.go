@@ -117,6 +117,9 @@ func dapOpener(cmd *cobra.Command) dap.Opener {
 		if params.URL == "" {
 			return nil, fmt.Errorf("no SAP system configured: name one in .vsp.json and pass \"system\", or set SAP_URL")
 		}
+		if err := cliDebugGate(params, "DAP"); err != nil {
+			return nil, err
+		}
 		timeout := time.Duration(dapTimeout) * time.Second
 		if listen := time.Duration(args.ListenSeconds) * time.Second; listen+30*time.Second > timeout {
 			return nil, fmt.Errorf("listenSeconds (%d) must be at least 30s below --timeout (%d)", args.ListenSeconds, dapTimeout)

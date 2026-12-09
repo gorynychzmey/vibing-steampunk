@@ -165,6 +165,9 @@ type BreakpointResponse struct {
 // For statement breakpoints:
 //   - statement: Statement type (e.g., "WRITE", "CALL FUNCTION")
 func (c *Client) SetExternalBreakpoint(ctx context.Context, req *BreakpointRequest) (*BreakpointResponse, error) {
+	if err := c.checkDebug("SetExternalBreakpoint"); err != nil {
+		return nil, err
+	}
 	if req.Scope == "" {
 		req.Scope = BreakpointScopeExternal
 	}
@@ -195,6 +198,9 @@ func (c *Client) SetExternalBreakpoint(ctx context.Context, req *BreakpointReque
 // Deprecated: Use ZADT_VSP WebSocket handler with debug domain instead.
 // user is required for external breakpoints in user debugging mode.
 func (c *Client) GetExternalBreakpoints(ctx context.Context, user string) (*BreakpointResponse, error) {
+	if err := c.checkDebug("GetExternalBreakpoints"); err != nil {
+		return nil, err
+	}
 	query := url.Values{}
 	query.Set("scope", string(BreakpointScopeExternal))
 	query.Set("debuggingMode", string(DebuggingModeUser))
@@ -572,6 +578,9 @@ type ListenOptions struct {
 //
 // Default timeout is 240 seconds. For longer waits, call this in a loop.
 func (c *Client) DebuggerListen(ctx context.Context, opts *ListenOptions) (*ListenResult, error) {
+	if err := c.checkDebug("DebuggerListen"); err != nil {
+		return nil, err
+	}
 	if opts == nil {
 		opts = &ListenOptions{}
 	}
@@ -643,6 +652,9 @@ func (c *Client) DebuggerListen(ctx context.Context, opts *ListenOptions) (*List
 // DebuggerCheckListener checks if there are active debug listeners.
 // Returns nil if no listeners are active.
 func (c *Client) DebuggerCheckListener(ctx context.Context, opts *ListenOptions) (*ListenerConflict, error) {
+	if err := c.checkDebug("DebuggerCheckListener"); err != nil {
+		return nil, err
+	}
 	if opts == nil {
 		opts = &ListenOptions{}
 	}
@@ -985,6 +997,9 @@ type DebugChildVariablesInfo struct {
 // debuggeeId: The ID of the debuggee (from ListenResult.Debuggee.ID)
 // user: Optional user for user-mode debugging
 func (c *Client) DebuggerAttach(ctx context.Context, debuggeeID string, user string) (*DebugAttachResult, error) {
+	if err := c.checkDebug("DebuggerAttach"); err != nil {
+		return nil, err
+	}
 	query := url.Values{}
 	query.Set("method", "attach")
 	query.Set("debuggeeId", debuggeeID)
@@ -1017,6 +1032,9 @@ func (c *Client) DebuggerDetach(ctx context.Context) error {
 // stepType: One of stepInto, stepOver, stepReturn, stepContinue, stepRunToLine, stepJumpToLine, terminateDebuggee
 // uri: Required for stepRunToLine and stepJumpToLine (target line URI)
 func (c *Client) DebuggerStep(ctx context.Context, stepType DebugStepType, uri string) (*DebugStepResult, error) {
+	if err := c.checkDebug("DebuggerStep"); err != nil {
+		return nil, err
+	}
 	query := url.Values{}
 	query.Set("method", string(stepType))
 	if uri != "" {
@@ -1038,6 +1056,9 @@ func (c *Client) DebuggerStep(ctx context.Context, stepType DebugStepType, uri s
 // DebuggerGetStack retrieves the current call stack.
 // semanticURIs: If true, returns semantic URIs that can be used for navigation
 func (c *Client) DebuggerGetStack(ctx context.Context, semanticURIs bool) (*DebugStackInfo, error) {
+	if err := c.checkDebug("DebuggerGetStack"); err != nil {
+		return nil, err
+	}
 	query := url.Values{}
 	query.Set("method", "getStack")
 	query.Set("emode", "_")
@@ -1060,6 +1081,9 @@ func (c *Client) DebuggerGetStack(ctx context.Context, semanticURIs bool) (*Debu
 // DebuggerGetVariables retrieves the values of specific variables.
 // variableIDs: List of variable IDs to retrieve (e.g., ["@ROOT", "@DATAAGING", "LV_COUNT"])
 func (c *Client) DebuggerGetVariables(ctx context.Context, variableIDs []string) ([]DebugVariable, error) {
+	if err := c.checkDebug("DebuggerGetVariables"); err != nil {
+		return nil, err
+	}
 	if len(variableIDs) == 0 {
 		return nil, fmt.Errorf("at least one variable ID required")
 	}
@@ -1090,6 +1114,9 @@ func (c *Client) DebuggerGetVariables(ctx context.Context, variableIDs []string)
 // DebuggerGetChildVariables retrieves child variables (for expanding structures/tables).
 // parentIDs: List of parent variable IDs (e.g., ["@ROOT", "@DATAAGING"] for top-level)
 func (c *Client) DebuggerGetChildVariables(ctx context.Context, parentIDs []string) (*DebugChildVariablesInfo, error) {
+	if err := c.checkDebug("DebuggerGetChildVariables"); err != nil {
+		return nil, err
+	}
 	if len(parentIDs) == 0 {
 		parentIDs = []string{"@ROOT", "@DATAAGING"}
 	}
@@ -1121,6 +1148,9 @@ func (c *Client) DebuggerGetChildVariables(ctx context.Context, parentIDs []stri
 // variableName: The name of the variable to modify
 // value: The new value as a string
 func (c *Client) DebuggerSetVariableValue(ctx context.Context, variableName, value string) (string, error) {
+	if err := c.checkDebug("DebuggerSetVariableValue"); err != nil {
+		return "", err
+	}
 	// Overwriting a variable steers a live program to a state its own code
 	// did not produce, and whatever it then writes, it writes. Gated like the
 	// other ways of making code run differently: a workflow operation,
@@ -1147,6 +1177,9 @@ func (c *Client) DebuggerSetVariableValue(ctx context.Context, variableName, val
 // DebuggerGoToStack navigates to a specific stack entry.
 // stackURI: The stack URI (e.g., "/sap/bc/adt/debugger/stack/type/ABAP/position/3")
 func (c *Client) DebuggerGoToStack(ctx context.Context, stackURI string) error {
+	if err := c.checkDebug("DebuggerGoToStack"); err != nil {
+		return err
+	}
 	_, err := c.transport.Request(ctx, stackURI, &RequestOptions{
 		Method: http.MethodPut,
 	})
@@ -1649,6 +1682,9 @@ type DebugBatchResponse struct {
 // DebuggerBatchRequest sends multiple debugger operations in a single batch request.
 // This matches the Eclipse ADT debugging protocol.
 func (c *Client) DebuggerBatchRequest(ctx context.Context, operations []DebugBatchOperation) ([]DebugBatchResponse, error) {
+	if err := c.checkDebug("DebuggerBatchRequest"); err != nil {
+		return nil, err
+	}
 	if len(operations) == 0 {
 		return nil, fmt.Errorf("no operations provided")
 	}
@@ -1791,6 +1827,9 @@ func parseBatchResponse(body []byte, contentType string) ([]DebugBatchResponse, 
 // DebuggerStepWithBatch performs a step operation and retrieves stack+variables in one batch.
 // This matches Eclipse's behavior of combining multiple operations.
 func (c *Client) DebuggerStepWithBatch(ctx context.Context, stepType DebugStepType, uri string) (*DebugStepResult, *DebugStackInfo, []DebugVariable, error) {
+	if err := c.checkDebug("DebuggerStepWithBatch"); err != nil {
+		return nil, nil, nil, err
+	}
 	operations := []DebugBatchOperation{
 		{
 			Path:   fmt.Sprintf("/sap/bc/adt/debugger?method=%s", stepType),

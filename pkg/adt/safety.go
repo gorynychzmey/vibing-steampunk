@@ -26,11 +26,18 @@ type SafetyConfig struct {
 	//   U - Update operations (UpdateSource, UpdateClassInclude)
 	//   D - Delete operations (DeleteObject)
 	//   A - Activation operations (Activate)
-	//   T - Test operations (RunUnitTests)
-	//   L - Lock/Unlock operations
+	//   T - Test and check runs: ABAP Unit (RunUnitTests, coverage, traces
+	//       that run tests, health analysis) and ATC runs. They execute code
+	//       on the system, so --read-only refuses them too.
+	//   L - Lock/Unlock operations (every lock mode, and unlock)
 	//   I - Code intelligence (FindDefinition, CodeCompletion, etc.)
 	//   W - Workflow operations (WriteClass, WriteProgram, CreateClassWithTests)
 	//   X - Transport management (requires EnableTransports=true)
+	//   B - Debugging: breakpoints, listeners, attaching, stepping, reading
+	//       a stopped session's stack and variables (ADT, RFC and AMDP). It
+	//       is a capability granted on purpose: refused under --read-only and
+	//       on a profile that refuses changes (C, D, U, A or W disallowed)
+	//       unless AllowedOps names B explicitly.
 	// Example: "RSQ" = only reads, searches, and queries allowed
 	AllowedOps string
 
@@ -85,7 +92,7 @@ func DefaultSafetyConfig() SafetyConfig {
 	return SafetyConfig{
 		ReadOnly:     true,
 		BlockFreeSQL: true,
-		AllowedOps:   "RSQTI", // Read, Search, Query, Test, Intelligence only
+		AllowedOps:   "RSQI", // Read, Search, Query, Intelligence only
 	}
 }
 
@@ -125,20 +132,28 @@ const (
 	OpIntelligence OperationType = 'I' // Code intelligence
 	OpWorkflow     OperationType = 'W' // High-level workflows
 	OpTransport    OperationType = 'X' // Transport management (requires explicit opt-in)
+	OpDebug        OperationType = 'B' // Debugging (explicitly granted where changes are refused)
 )
 
 // IsOperationAllowed checks if an operation type is allowed by the safety config
 func (s *SafetyConfig) IsOperationAllowed(op OperationType) bool {
 	opChar := rune(op)
 
-	// Check DryRun - all operations are "allowed" but won't execute
-	if s.DryRun {
+	// Debugging is decided on its own: see isDebugAllowed.
+	if op == OpDebug {
+		return s.isDebugAllowed()
+	}
+
+	// Check DryRun - all operations are "allowed" but won't execute. A test
+	// run cannot be dry: it executes the code it tests.
+	if s.DryRun && op != OpTest {
 		return true
 	}
 
-	// Check ReadOnly mode - blocks all write operations
+	// Check ReadOnly mode - blocks all write operations, and test and check
+	// runs, which execute code on the system.
 	if s.ReadOnly {
-		writeOps := "CDUAW" // Create, Delete, Update, Activate, Workflow
+		writeOps := "CDUAWT" // Create, Delete, Update, Activate, Workflow, Test
 		if strings.ContainsRune(writeOps, opChar) {
 			return false
 		}
@@ -167,9 +182,39 @@ func (s *SafetyConfig) IsOperationAllowed(op OperationType) bool {
 	return true
 }
 
+// isDebugAllowed decides OpDebug. Debugging stops a work process and shows
+// its memory, someone else's included, so it is a capability granted on
+// purpose rather than a read:
+//   - DisallowedOps naming B refuses it, and so does an AllowedOps list that
+//     does not name it;
+//   - a non-modifying profile -- --read-only, or DisallowedOps refusing any
+//     of C, D, U, A, W -- refuses it unless AllowedOps names B explicitly;
+//   - otherwise it is allowed. DryRun does not open it: a debugger cannot be
+//     driven dry.
+func (s *SafetyConfig) isDebugAllowed() bool {
+	granted := strings.ContainsRune(s.AllowedOps, rune(OpDebug))
+	if strings.ContainsRune(s.DisallowedOps, rune(OpDebug)) {
+		return false
+	}
+	if s.AllowedOps != "" && !granted {
+		return false
+	}
+	nonModifying := s.ReadOnly || strings.ContainsAny(s.DisallowedOps, "CDUAW")
+	if nonModifying && !granted {
+		return false
+	}
+	return true
+}
+
 // CheckOperation returns an error if the operation is not allowed
 func (s *SafetyConfig) CheckOperation(op OperationType, opName string) error {
 	if !s.IsOperationAllowed(op) {
+		if op == OpDebug {
+			return fmt.Errorf("operation '%s' (type %c, debugging) is blocked by safety configuration: debugging is refused under --read-only and where changes are disallowed unless --allowed-ops names B", opName, op)
+		}
+		if s.ReadOnly && op == OpTest {
+			return fmt.Errorf("operation '%s' (type %c) is blocked by safety configuration: read-only mode enabled (test and check runs execute code on the system)", opName, op)
+		}
 		return fmt.Errorf("operation '%s' (type %c) is blocked by safety configuration", opName, op)
 	}
 	return nil

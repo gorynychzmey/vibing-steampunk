@@ -85,6 +85,9 @@ semicolon-separated script and exits. Commands:
 		if err != nil {
 			return err
 		}
+		if err := cliDebugGate(params, "DebugRFC"); err != nil {
+			return err
+		}
 		debugREPLReadOnly = cliReadOnly(params)
 
 		return withRFCDestTimeout(cmd, time.Duration(timeout)*time.Second, func(ctx context.Context, c *rfc.Client, dest saprfc.Params) error {

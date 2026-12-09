@@ -13,6 +13,14 @@ func (c *Client) checkSafety(op OperationType, opName string) error {
 	return c.config.Safety.CheckOperation(op, opName)
 }
 
+// checkDebug is the gate of every debugger operation that sets up, drives or
+// reads a debug session (OpDebug). Tearing one down -- deleting breakpoints,
+// stopping a listener, detaching -- is not gated: it only ever reduces what is
+// exposed.
+func (c *Client) checkDebug(opName string) error {
+	return c.checkSafety(OpDebug, opName)
+}
+
 // checkPackageSafety checks if operations on a package are allowed.
 func (c *Client) checkPackageSafety(pkg string) error {
 	return c.config.Safety.CheckPackage(pkg)
