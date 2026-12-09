@@ -96,6 +96,12 @@ type Config struct {
 	// authenticates itself; no user, password or cookies go with it.
 	TransportCmd []string
 
+	// RFCAllowPlaintext acknowledges an unencrypted classic RFC channel for a
+	// server configured without a .vsp.json system (SAP_RFC_ALLOW_PLAINTEXT
+	// from the process environment). A server on a .vsp.json system takes the
+	// acknowledgement from that entry's rfc_allow_plaintext only.
+	RFCAllowPlaintext bool
+
 	// Expect pins the system, client and user (--expect / SAP_EXPECT /
 	// "expect" in .vsp.json). Nil: no pin, and no preflight request.
 	Expect *adt.IdentityPin

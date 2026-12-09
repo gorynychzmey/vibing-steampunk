@@ -173,7 +173,7 @@ func (s *Server) handleGetProgram(ctx context.Context, request mcp.CallToolReque
 		return newToolResultError(fmt.Sprintf("Failed to get program: %v", err)), nil
 	}
 
-	return mcp.NewToolResultText(source), nil
+	return newBackendResult("source of PROG "+programName, source), nil
 }
 
 func (s *Server) handleGetClass(ctx context.Context, request mcp.CallToolRequest) (*mcp.CallToolResult, error) {
@@ -187,7 +187,7 @@ func (s *Server) handleGetClass(ctx context.Context, request mcp.CallToolRequest
 		return newToolResultError(fmt.Sprintf("Failed to get class: %v", err)), nil
 	}
 
-	return mcp.NewToolResultText(source), nil
+	return newBackendResult("source of CLAS "+className, source), nil
 }
 
 func (s *Server) handleGetInterface(ctx context.Context, request mcp.CallToolRequest) (*mcp.CallToolResult, error) {
@@ -201,7 +201,7 @@ func (s *Server) handleGetInterface(ctx context.Context, request mcp.CallToolReq
 		return newToolResultError(fmt.Sprintf("Failed to get interface: %v", err)), nil
 	}
 
-	return mcp.NewToolResultText(source), nil
+	return newBackendResult("source of INTF "+interfaceName, source), nil
 }
 
 func (s *Server) handleGetFunction(ctx context.Context, request mcp.CallToolRequest) (*mcp.CallToolResult, error) {
@@ -220,7 +220,7 @@ func (s *Server) handleGetFunction(ctx context.Context, request mcp.CallToolRequ
 		return newToolResultError(fmt.Sprintf("Failed to get function: %v", err)), nil
 	}
 
-	return mcp.NewToolResultText(source), nil
+	return newBackendResult("source of FUNC "+functionName, source), nil
 }
 
 func (s *Server) handleGetFunctionGroup(ctx context.Context, request mcp.CallToolRequest) (*mcp.CallToolResult, error) {
@@ -249,7 +249,7 @@ func (s *Server) handleGetInclude(ctx context.Context, request mcp.CallToolReque
 		return newToolResultError(fmt.Sprintf("Failed to get include: %v", err)), nil
 	}
 
-	return mcp.NewToolResultText(source), nil
+	return newBackendResult("source of INCL "+includeName, source), nil
 }
 
 func (s *Server) handleGetTable(ctx context.Context, request mcp.CallToolRequest) (*mcp.CallToolResult, error) {
@@ -263,7 +263,7 @@ func (s *Server) handleGetTable(ctx context.Context, request mcp.CallToolRequest
 		return newToolResultError(fmt.Sprintf("Failed to get table: %v", err)), nil
 	}
 
-	return mcp.NewToolResultText(source), nil
+	return newBackendResult("definition of TABL "+tableName, source), nil
 }
 
 func (s *Server) handleGetTableContents(ctx context.Context, request mcp.CallToolRequest) (*mcp.CallToolResult, error) {
@@ -420,7 +420,7 @@ func (s *Server) handleGetStructure(ctx context.Context, request mcp.CallToolReq
 		return newToolResultError(fmt.Sprintf("Failed to get structure: %v", err)), nil
 	}
 
-	return mcp.NewToolResultText(source), nil
+	return newBackendResult("definition of structure "+structName, source), nil
 }
 
 func (s *Server) handleGetPackage(ctx context.Context, request mcp.CallToolRequest) (*mcp.CallToolResult, error) {

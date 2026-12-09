@@ -23,8 +23,8 @@ actions: read, edit, create, delete, search, query, grep, test, analyze, debug, 
 SAP() with no arguments — which build, whether the session is authenticated, which system, and what to call next
 some actions (analyze, test, debug, system, help) use params only — no target needed.
 
-SAP(action="read", target="CLAS ZCL_TEST")  — source + dependency context
-SAP(action="read", target="CLAS ZCL_TEST", params={"method": "GET_DATA"})  — one method + context
+SAP(action="read", target="CLAS ZCL_TEST")  — source (params include_context=true adds dependency context)
+SAP(action="read", target="CLAS ZCL_TEST", params={"method": "GET_DATA"})  — one method
 SAP(action="edit", target="CLAS ZCL_TEST", params={"source": "..."})  — auto lock/activate
 SAP(action="edit", target="CLAS ZCL_TEST", params={"method": "X", "source": "METHOD x.\nENDMETHOD."})
 SAP(action="search", target="ZCL_*")

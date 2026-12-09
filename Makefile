@@ -25,7 +25,9 @@ COMMIT ?= $(shell git rev-parse --short HEAD 2>/dev/null || echo "unknown")
 BUILD_DATE ?= $(shell date -u +"%Y-%m-%dT%H:%M:%SZ")
 
 # Linker flags
-LDFLAGS=-ldflags "-s -w -X main.Version=$(VERSION) -X main.Commit=$(COMMIT) -X main.BuildDate=$(BUILD_DATE)"
+# Release signing public key(s) for `vsp update`: base64 Ed25519, comma-separated.
+UPDATE_PUBLIC_KEYS ?=
+LDFLAGS=-ldflags "-s -w -X main.Version=$(VERSION) -X main.Commit=$(COMMIT) -X main.BuildDate=$(BUILD_DATE) -X main.UpdatePublicKeys=$(UPDATE_PUBLIC_KEYS)"
 
 # Platforms for cross-compilation: the six release platforms (.github/ci/release.sh
 # PLATFORMS). linux/386, linux/arm and windows/386 are not built since v2.60.0.

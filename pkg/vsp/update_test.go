@@ -3,63 +3,21 @@ package vsp
 import (
 	"bytes"
 	"context"
+	"crypto/ed25519"
 	"crypto/sha256"
+	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"os"
 	"path/filepath"
 	"runtime"
 	"strings"
 	"testing"
 )
-
-func TestUpdateParseVersion(t *testing.T) {
-	cases := []struct {
-		in   string
-		want [3]int
-		ok   bool
-	}{
-		{"v2.56.0", [3]int{2, 56, 0}, true},
-		{"2.56.0", [3]int{2, 56, 0}, true},
-		{"v2.57.1-rc1", [3]int{2, 57, 1}, true},
-		{"2.57.1+build.5", [3]int{2, 57, 1}, true},
-		{"v3", [3]int{3, 0, 0}, true},
-		{"dev", [3]int{}, false},
-		{"", [3]int{}, false},
-		{"v", [3]int{}, false},
-		{"1.2.3.4", [3]int{}, false},
-		{"1.x.3", [3]int{}, false},
-		{"v2.56.0 (commit: abc)", [3]int{}, false},
-	}
-	for _, c := range cases {
-		got, ok := parseVersion(c.in)
-		if ok != c.ok || got != c.want {
-			t.Errorf("parseVersion(%q) = %v, %v; want %v, %v", c.in, got, ok, c.want, c.ok)
-		}
-	}
-}
-
-func TestUpdateNewerThan(t *testing.T) {
-	cases := []struct {
-		a, b [3]int
-		want bool
-	}{
-		{[3]int{2, 57, 0}, [3]int{2, 56, 0}, true},
-		{[3]int{2, 56, 0}, [3]int{2, 57, 0}, false},
-		{[3]int{2, 56, 0}, [3]int{2, 56, 0}, false},
-		{[3]int{3, 0, 0}, [3]int{2, 99, 99}, true},
-		{[3]int{2, 56, 10}, [3]int{2, 56, 9}, true},
-		{[3]int{2, 10, 0}, [3]int{2, 9, 0}, true},
-	}
-	for _, c := range cases {
-		if got := newerThan(c.a, c.b); got != c.want {
-			t.Errorf("newerThan(%v, %v) = %v; want %v", c.a, c.b, got, c.want)
-		}
-	}
-}
 
 func TestUpdateAssetName(t *testing.T) {
 	cases := map[[2]string]string{
@@ -115,8 +73,13 @@ func TestUpdateReplaceExecutable(t *testing.T) {
 	if b, _ := os.ReadFile(target); string(b) != "new" {
 		t.Errorf("target holds %q, want new", b)
 	}
-	if b, _ := os.ReadFile(target + ".old"); string(b) != "old" {
-		t.Errorf(".old holds %q, want old", b)
+	if runtime.GOOS == "windows" {
+		if b, _ := os.ReadFile(target + ".old"); string(b) != "old" {
+			t.Errorf(".old holds %q, want old", b)
+		}
+	} else if _, err := os.Stat(target + ".old"); !os.IsNotExist(err) {
+		// One rename over the target: no moved-aside copy on Unix.
+		t.Error(".old created on a platform that replaces in one rename")
 	}
 	if _, err := os.Stat(tmp); !os.IsNotExist(err) {
 		t.Error("temp file still present after rename")
@@ -146,7 +109,7 @@ func TestUpdateReplaceExecutableRollback(t *testing.T) {
 	if err == nil {
 		t.Fatal("expected an error for a missing temp file")
 	}
-	if !strings.Contains(err.Error(), "restored") {
+	if want := map[bool]string{true: "restored", false: "untouched"}[runtime.GOOS == "windows"]; !strings.Contains(err.Error(), want) {
 		t.Errorf("error should say the binary was restored: %v", err)
 	}
 	if b, _ := os.ReadFile(target); string(b) != "old" {
@@ -157,47 +120,106 @@ func TestUpdateReplaceExecutableRollback(t *testing.T) {
 	}
 }
 
-// fakeRelease serves a GitHub-shaped release for the running platform. The
-// checksums text is chosen per call so a test can serve a wrong one. repo is
-// the owner/name the release is served under, matching what the client is
-// expected to resolve and request.
+// fakeRelease serves a signed GitHub-shaped release for the running
+// platform over TLS. The checksums text is chosen per call so a test can
+// serve a wrong one. repo is the owner/name the release is served under,
+// matching what the client is expected to resolve and request.
 func fakeRelease(t *testing.T, repo, tag string, binary []byte, checksums func(asset, sum string) string) *httptest.Server {
 	t.Helper()
-	asset := assetName(runtime.GOOS, runtime.GOARCH)
-	sum := sha256.Sum256(binary)
+	return fakeReleaseWith(t, releaseFixture{repo: repo, tag: tag, binary: binary, checksums: checksums})
+}
+
+// releaseFixture describes what fakeReleaseWith serves.
+type releaseFixture struct {
+	repo, tag  string
+	binary     []byte
+	checksums  func(asset, sum string) string
+	asset      string                                 // default: assetName for this platform
+	sign       func(sums []byte) []byte               // default: signed with the key set into UpdatePublicKeys
+	noSig      bool                                   // serve no checksums.txt.sig asset
+	sigBase64  bool                                   // serve the signature base64-encoded
+	draft, pre bool                                   // the release's flags
+	size       int64                                  // declared asset size; default len(binary)
+	mux        func(*http.ServeMux, *httptest.Server) // extra routes
+}
+
+func fakeReleaseWith(t *testing.T, f releaseFixture) *httptest.Server {
+	t.Helper()
+	priv := withTestKey(t)
+	asset := f.asset
+	if asset == "" {
+		asset = assetName(runtime.GOOS, runtime.GOARCH)
+	}
+	sum := sha256.Sum256(f.binary)
 	sumHex := hex.EncodeToString(sum[:])
+	sumsText := []byte(f.checksums(asset, sumHex))
+	sig := ed25519.Sign(priv, sumsText)
+	if f.sign != nil {
+		sig = f.sign(sumsText)
+	}
+	if f.sigBase64 {
+		sig = []byte(base64.StdEncoding.EncodeToString(sig) + "\n")
+	}
+	size := f.size
+	if size == 0 {
+		size = int64(len(f.binary))
+	}
 	var srv *httptest.Server
 	mux := http.NewServeMux()
+	dlPrefix := "/" + f.repo + "/releases/download/" + f.tag + "/"
 	serveRelease := func(w http.ResponseWriter, r *http.Request) {
-		if !strings.HasPrefix(r.Header.Get("User-Agent"), "vsp/") {
-			t.Errorf("User-Agent = %q, want vsp/...", r.Header.Get("User-Agent"))
+		if !strings.HasPrefix(r.Header.Get("User-Agent"), progName()+"/") {
+			t.Errorf("User-Agent = %q, want %s/...", r.Header.Get("User-Agent"), progName())
 		}
-		rel := release{TagName: tag, Assets: []releaseAsset{
-			{Name: asset, URL: srv.URL + "/dl/" + asset, Size: int64(len(binary))},
-			{Name: "checksums.txt", URL: srv.URL + "/dl/checksums.txt"},
-			{Name: "vsp-plan9-mips", URL: srv.URL + "/dl/vsp-plan9-mips"},
+		rel := release{TagName: f.tag, Draft: f.draft, Prerelease: f.pre, Assets: []releaseAsset{
+			{Name: asset, URL: srv.URL + dlPrefix + asset, Size: size},
+			{Name: checksumsAsset, URL: srv.URL + dlPrefix + checksumsAsset},
+			{Name: "vsp-plan9-mips", URL: srv.URL + dlPrefix + "vsp-plan9-mips"},
 		}}
+		if !f.noSig {
+			rel.Assets = append(rel.Assets, releaseAsset{Name: signatureAsset, URL: srv.URL + dlPrefix + signatureAsset})
+		}
 		w.Header().Set("Content-Type", "application/json")
 		json.NewEncoder(w).Encode(rel)
 	}
-	repoPrefix := "/repos/" + repo
+	repoPrefix := "/repos/" + f.repo
 	mux.HandleFunc(repoPrefix+"/releases/latest", serveRelease)
-	mux.HandleFunc(repoPrefix+"/releases/tags/"+tag, serveRelease)
+	mux.HandleFunc(repoPrefix+"/releases/tags/"+f.tag, serveRelease)
 	mux.HandleFunc(repoPrefix+"/releases/tags/", func(w http.ResponseWriter, r *http.Request) {
 		http.NotFound(w, r)
 	})
-	mux.HandleFunc("/dl/"+asset, func(w http.ResponseWriter, r *http.Request) {
+	mux.HandleFunc(dlPrefix+asset, func(w http.ResponseWriter, r *http.Request) {
 		if r.Header.Get("Authorization") != "" {
 			t.Error("token must not be sent to the asset download")
 		}
-		w.Write(binary)
+		w.Write(f.binary)
 	})
-	mux.HandleFunc("/dl/checksums.txt", func(w http.ResponseWriter, r *http.Request) {
-		w.Write([]byte(checksums(asset, sumHex)))
+	mux.HandleFunc(dlPrefix+checksumsAsset, func(w http.ResponseWriter, r *http.Request) {
+		w.Write(sumsText)
 	})
-	srv = httptest.NewServer(mux)
+	mux.HandleFunc(dlPrefix+signatureAsset, func(w http.ResponseWriter, r *http.Request) {
+		w.Write(sig)
+	})
+	srv = httptest.NewTLSServer(mux)
+	if f.mux != nil {
+		f.mux(mux, srv)
+	}
 	t.Cleanup(srv.Close)
 	return srv
+}
+
+// withTestKey generates a release key for one test and builds its public
+// half in, as -X main.UpdatePublicKeys would.
+func withTestKey(t *testing.T) ed25519.PrivateKey {
+	t.Helper()
+	pub, priv, err := ed25519.GenerateKey(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	prev := UpdatePublicKeys
+	UpdatePublicKeys = base64.StdEncoding.EncodeToString(pub)
+	t.Cleanup(func() { UpdatePublicKeys = prev })
+	return priv
 }
 
 func goodChecksums(asset, sum string) string {
@@ -205,11 +227,25 @@ func goodChecksums(asset, sum string) string {
 		sum + "  " + asset + "\n"
 }
 
-func setUpdateBase(t *testing.T, url string) {
+// setUpdateBase points the updater at a TLS test server: its host becomes
+// the only API, download and asset host, and its client's transport (which
+// trusts the test certificate) carries the requests.
+func setUpdateBase(t *testing.T, srv *httptest.Server) {
 	t.Helper()
-	prev := updateAPIRoot
-	updateAPIRoot = url
-	t.Cleanup(func() { updateAPIRoot = prev })
+	prev := updatePolicy
+	u, err := url.Parse(srv.URL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	hosts := map[string]bool{u.Host: true}
+	updatePolicy = updateEndpoints{
+		apiRoot:       srv.URL,
+		apiHosts:      hosts,
+		downloadHosts: hosts,
+		assetHosts:    hosts,
+		transport:     srv.Client().Transport,
+	}
+	t.Cleanup(func() { updatePolicy = prev })
 }
 
 func writeTarget(t *testing.T) string {
@@ -224,7 +260,7 @@ func writeTarget(t *testing.T) string {
 func TestUpdateEndToEndInstall(t *testing.T) {
 	binary := bytes.Repeat([]byte("new binary bytes "), 100)
 	srv := fakeRelease(t, defaultReleaseRepo, "v2.57.0", binary, goodChecksums)
-	setUpdateBase(t, srv.URL)
+	setUpdateBase(t, srv)
 	t.Setenv("GITHUB_TOKEN", "test-token")
 	target := writeTarget(t)
 
@@ -267,7 +303,7 @@ func TestUpdateEndToEndInstall(t *testing.T) {
 func TestUpdateEndToEndSpecificTagJSON(t *testing.T) {
 	binary := []byte("pinned release")
 	srv := fakeRelease(t, defaultReleaseRepo, "v2.50.0", binary, goodChecksums)
-	setUpdateBase(t, srv.URL)
+	setUpdateBase(t, srv)
 	target := writeTarget(t)
 
 	// Not newer than the running version, so --force is needed; the tag is
@@ -301,7 +337,7 @@ func TestUpdateEndToEndSpecificTagJSON(t *testing.T) {
 
 func TestUpdateEndToEndCheckOnly(t *testing.T) {
 	srv := fakeRelease(t, defaultReleaseRepo, "v2.57.0", []byte("x"), goodChecksums)
-	setUpdateBase(t, srv.URL)
+	setUpdateBase(t, srv)
 	target := writeTarget(t)
 
 	var out bytes.Buffer
@@ -342,7 +378,7 @@ func TestUpdateEndToEndCheckOnly(t *testing.T) {
 
 func TestUpdateEndToEndRefusals(t *testing.T) {
 	srv := fakeRelease(t, defaultReleaseRepo, "v2.57.0", []byte("x"), goodChecksums)
-	setUpdateBase(t, srv.URL)
+	setUpdateBase(t, srv)
 	target := writeTarget(t)
 	var out bytes.Buffer
 
@@ -378,7 +414,7 @@ func TestUpdateEndToEndBadChecksum(t *testing.T) {
 	srv := fakeRelease(t, defaultReleaseRepo, "v2.57.0", []byte("tampered"), func(asset, sum string) string {
 		return strings.Repeat("ab", 32) + "  " + asset + "\n"
 	})
-	setUpdateBase(t, srv.URL)
+	setUpdateBase(t, srv)
 	target := writeTarget(t)
 
 	var out bytes.Buffer
@@ -402,7 +438,7 @@ func TestUpdateEndToEndMissingChecksum(t *testing.T) {
 	srv := fakeRelease(t, defaultReleaseRepo, "v2.57.0", []byte("x"), func(asset, sum string) string {
 		return sum + "  some-other-asset\n"
 	})
-	setUpdateBase(t, srv.URL)
+	setUpdateBase(t, srv)
 	target := writeTarget(t)
 
 	var out bytes.Buffer
@@ -471,7 +507,7 @@ func TestUpdateStampedReleaseRepoIsUsed(t *testing.T) {
 	t.Cleanup(func() { ReleaseRepo = prev })
 
 	srv := fakeRelease(t, ReleaseRepo, "v2.57.0", []byte("x"), goodChecksums)
-	setUpdateBase(t, srv.URL)
+	setUpdateBase(t, srv)
 	target := writeTarget(t)
 
 	var out bytes.Buffer
@@ -493,7 +529,7 @@ func TestUpdateRepoFlagNoteAgainstStampedRepo(t *testing.T) {
 	t.Cleanup(func() { ReleaseRepo = prev })
 
 	srv := fakeRelease(t, defaultReleaseRepo, "v2.57.0", []byte("x"), goodChecksums)
-	setUpdateBase(t, srv.URL)
+	setUpdateBase(t, srv)
 	target := writeTarget(t)
 
 	var out bytes.Buffer
@@ -524,7 +560,7 @@ func TestUpdateNoNoteWhenRepoFlagMatchesStamp(t *testing.T) {
 	t.Cleanup(func() { ReleaseRepo = prev })
 
 	srv := fakeRelease(t, ReleaseRepo, "v2.57.0", []byte("x"), goodChecksums)
-	setUpdateBase(t, srv.URL)
+	setUpdateBase(t, srv)
 	target := writeTarget(t)
 
 	var out bytes.Buffer
@@ -537,11 +573,11 @@ func TestUpdateNoNoteWhenRepoFlagMatchesStamp(t *testing.T) {
 }
 
 func TestUpdateInvalidRepoFlagFailsBeforeHTTP(t *testing.T) {
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		t.Errorf("unexpected HTTP request to %s", r.URL)
 	}))
 	defer srv.Close()
-	setUpdateBase(t, srv.URL)
+	setUpdateBase(t, srv)
 	target := writeTarget(t)
 
 	var out bytes.Buffer
@@ -554,7 +590,7 @@ func TestUpdateInvalidRepoFlagFailsBeforeHTTP(t *testing.T) {
 
 func TestUpdateRepoWithoutReleaseNamesTheRepo(t *testing.T) {
 	srv := fakeRelease(t, defaultReleaseRepo, "v2.57.0", []byte("x"), goodChecksums)
-	setUpdateBase(t, srv.URL)
+	setUpdateBase(t, srv)
 	target := writeTarget(t)
 
 	var out bytes.Buffer
@@ -590,15 +626,16 @@ func TestUpdateEndToEndNoAssetForPlatform(t *testing.T) {
 	mux := http.NewServeMux()
 	mux.HandleFunc("/repos/"+defaultReleaseRepo+"/releases/latest", func(w http.ResponseWriter, r *http.Request) {
 		rel := release{TagName: "v2.60.0", Assets: []releaseAsset{
-			{Name: "vsp-plan9-mips", URL: srv.URL + "/dl/vsp-plan9-mips"},
-			{Name: "checksums.txt", URL: srv.URL + "/dl/checksums.txt"},
+			{Name: "vsp-plan9-mips", URL: srv.URL + "/" + defaultReleaseRepo + "/releases/download/v2.60.0/vsp-plan9-mips"},
+			{Name: "checksums.txt", URL: srv.URL + "/" + defaultReleaseRepo + "/releases/download/v2.60.0/checksums.txt"},
 		}}
 		w.Header().Set("Content-Type", "application/json")
 		json.NewEncoder(w).Encode(rel)
 	})
-	srv = httptest.NewServer(mux)
+	srv = httptest.NewTLSServer(mux)
 	t.Cleanup(srv.Close)
-	setUpdateBase(t, srv.URL)
+	setUpdateBase(t, srv)
+	withTestKey(t)
 	target := writeTarget(t)
 
 	var out bytes.Buffer

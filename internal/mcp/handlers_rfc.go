@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"sort"
 	"strconv"
@@ -395,6 +396,8 @@ func (s *Server) rfcDestination(params map[string]any) (saprfc.Params, error) {
 		Language: s.config.Language,
 
 		TransportCmd: len(s.config.TransportCmd) > 0,
+
+		AllowPlaintext: s.config.RFCAllowPlaintext,
 	}
 	if in.User == "" && sameSystem(os.Getenv("SAP_URL"), os.Getenv("SAP_CLIENT"), s.config.BaseURL, s.config.Client) {
 		in.User, in.Password = os.Getenv("SAP_USER"), os.Getenv("SAP_PASSWORD")
@@ -426,6 +429,9 @@ func (s *Server) rfcDestination(params map[string]any) (saprfc.Params, error) {
 				return saprfc.Params{}, fmt.Errorf("system %q in %s names an RFC gateway but not the rfc_user/rfc_password for it, and is not the user's own systems file (%v): a systems file outside the home directory gets no credential it does not carry itself; move the entry to ~/.vsp.json (writable by its owner only), or give it its own rfc_user/rfc_password", name, cfg.Source(), config.HomeConfigProblem(cfg.Source()))
 			}
 			in.RFCHost, in.RFCSysnr, in.RFCPort = sys.RFCHost, sys.RFCSysnr, sys.RFCPort
+			// The system's own acknowledgement of an unencrypted channel,
+			// and nothing else: the environment does not speak for an entry.
+			in.AllowPlaintext = sys.RFCAllowPlaintext
 			// The entry as written, not GetSystem's view of it, which fills an
 			// empty rfc_user/rfc_password from SAP_USER/SAP_PASSWORD.
 			in.RFCUser, in.RFCPassword = sys.RFCUser, sys.RFCPassword
@@ -747,4 +753,30 @@ func truncateAtLine(s string, max int) (string, bool) {
 		cut = cut[:i+1]
 	}
 	return cut, true
+}
+
+// WarnRFCChannel states at start-up how this server's classic RFC channel is
+// protected, on w (stderr: stdout is the MCP stdio channel). An acknowledged
+// unencrypted channel is always named; a refused one only when verbose. No
+// connection is opened: the channel is dialled on the first call that needs it.
+func (s *Server) WarnRFCChannel(w io.Writer) {
+	dest, err := s.rfcDestination(map[string]any{})
+	switch {
+	case err != nil:
+		if s.config.Verbose {
+			fmt.Fprintf(w, "[VERBOSE] RFC: no classic RFC destination (%v)\n", err)
+		}
+	case dest.AllowPlaintext:
+		fmt.Fprintf(w, "[WARNING] RFC: classic RFC to %s:%d is UNENCRYPTED (plain TCP, no SNC; the password is only reversibly encoded) and allowed by rfc_allow_plaintext; ADT goes over %s\n",
+			dest.Host, dest.Port, adtScheme(s.config.BaseURL))
+	case s.config.Verbose:
+		fmt.Fprintf(w, "[VERBOSE] RFC: classic RFC to %s:%d is refused (unencrypted; set rfc_allow_plaintext on the system to allow it)\n", dest.Host, dest.Port)
+	}
+}
+
+func adtScheme(base string) string {
+	if strings.HasPrefix(strings.ToLower(base), "https://") {
+		return "HTTPS"
+	}
+	return "unencrypted HTTP"
 }

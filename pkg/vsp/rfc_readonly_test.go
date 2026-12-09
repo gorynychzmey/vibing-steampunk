@@ -73,6 +73,13 @@ func cliFakeGateway(t *testing.T) (port int, dials func() int64) {
 // fake one, read_only as given.
 func rfcCLITestEnv(t *testing.T, readOnly bool) func() int64 {
 	t.Helper()
+	return rfcCLITestEnvAck(t, readOnly, true)
+}
+
+// rfcCLITestEnvAck is rfcCLITestEnv with the system's rfc_allow_plaintext
+// as given.
+func rfcCLITestEnvAck(t *testing.T, readOnly, allowPlaintext bool) func() int64 {
+	t.Helper()
 	dir := t.TempDir()
 	t.Chdir(dir)
 	t.Setenv("HOME", dir)
@@ -86,7 +93,8 @@ func rfcCLITestEnv(t *testing.T, readOnly bool) func() int64 {
 	port, dials := cliFakeGateway(t)
 	cfg := fmt.Sprintf(`{"default":"devsys","systems":{"devsys":{"url":"http://127.0.0.1:1","client":"001",
 	  "user":"TESTUSER","password":"secret","read_only":%t,
-	  "rfc_host":"127.0.0.1","rfc_sysnr":"00","rfc_port":%d,"rfc_user":"TESTUSER","rfc_password":"secret"}}}`, readOnly, port)
+	  "rfc_host":"127.0.0.1","rfc_sysnr":"00","rfc_port":%d,"rfc_user":"TESTUSER","rfc_password":"secret",
+	  "rfc_allow_plaintext":%t}}}`, readOnly, port, allowPlaintext)
 	if err := os.WriteFile(".vsp.json", []byte(cfg), 0o600); err != nil {
 		t.Fatal(err)
 	}

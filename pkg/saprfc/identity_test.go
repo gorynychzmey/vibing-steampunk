@@ -60,7 +60,7 @@ func TestRFCPinRefusesAContradictingLogonBeforeDialling(t *testing.T) {
 // gateway of another system is closed and refused.
 func TestRFCPinChecksTheSystemAfterLogon(t *testing.T) {
 	dials, infos, closes := fakeLogon(t, "B4H")
-	_, err := Open(context.Background(), Params{Host: "h", Client: "001", User: "TESTUSER", Expect: pin(t, "A4H.001/TESTUSER")})
+	_, err := Open(context.Background(), Params{Host: "h", Client: "001", User: "TESTUSER", Expect: pin(t, "A4H.001/TESTUSER"), AllowPlaintext: true})
 	if !adt.IsIdentityMismatch(err) || !strings.Contains(err.Error(), "connected to B4H.001 as TESTUSER") {
 		t.Fatalf("want a SID refusal, got %v", err)
 	}
@@ -69,7 +69,7 @@ func TestRFCPinChecksTheSystemAfterLogon(t *testing.T) {
 	}
 
 	dials, infos, closes = fakeLogon(t, "A4H")
-	if _, err := Open(context.Background(), Params{Host: "h", Client: "001", User: "testuser", Expect: pin(t, "a4h.001/testuser")}); err != nil {
+	if _, err := Open(context.Background(), Params{Host: "h", Client: "001", User: "testuser", Expect: pin(t, "a4h.001/testuser"), AllowPlaintext: true}); err != nil {
 		t.Fatalf("matching system refused: %v", err)
 	}
 	if *closes != 0 || *infos != 1 || *dials != 1 {
@@ -80,7 +80,7 @@ func TestRFCPinChecksTheSystemAfterLogon(t *testing.T) {
 // Without a pin there is no extra call.
 func TestRFCWithoutPinMakesNoIdentityCall(t *testing.T) {
 	_, infos, _ := fakeLogon(t, "B4H")
-	if _, err := Open(context.Background(), Params{Host: "h", Client: "001", User: "TESTUSER"}); err != nil {
+	if _, err := Open(context.Background(), Params{Host: "h", Client: "001", User: "TESTUSER", AllowPlaintext: true}); err != nil {
 		t.Fatal(err)
 	}
 	if *infos != 0 {

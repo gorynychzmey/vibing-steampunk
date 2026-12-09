@@ -26,6 +26,13 @@ command with `--rfc-host`, `--sysnr`, `--port`.
 cannot be chosen per command: `--rfc-user` is refused, because it would send the
 configured password under another name. Configure a system for another account.
 
+**Encryption.** Classic RFC here is plain TCP without SNC: the user name travels in
+clear and the password only reversibly encoded. It is refused before anything is
+dialled unless the system's entry has `"rfc_allow_plaintext": true` (for a system
+without an entry, `SAP_RFC_ALLOW_PLAINTEXT=true` in the real environment, not
+`./.env`). Allow it only on an isolated network path, and treat the password as
+exposed.
+
 ```bash
 vsp rfc info
 vsp rfc search 'BAPI_USER_*'

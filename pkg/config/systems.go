@@ -56,6 +56,11 @@ type SystemConfig struct {
 	RFCPort     int    `json:"rfc_port,omitempty"`
 	RFCUser     string `json:"rfc_user,omitempty"`
 	RFCPassword string `json:"rfc_password,omitempty"`
+	// RFCAllowPlaintext acknowledges that classic RFC to this system is
+	// unencrypted: open-rfc-go speaks plain TCP without SNC, and the logon
+	// password crosses the wire only reversibly encoded. Without it every
+	// classic RFC connection to the system is refused before dialling.
+	RFCAllowPlaintext bool `json:"rfc_allow_plaintext,omitempty"`
 
 	// TransportCmd is the argv (no shell) of a helper process that carries
 	// every ADT request over its stdin/stdout instead of a TCP connection; the

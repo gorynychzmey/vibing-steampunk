@@ -413,9 +413,14 @@ func runServer(cmd *cobra.Command, args []string) error {
 	// names something.
 	cfg.Build = sweepBuild()
 
+	// Classic RFC for a server without a .vsp.json system: only the real
+	// environment can acknowledge an unencrypted channel, never ./.env.
+	cfg.RFCAllowPlaintext = rfcAllowPlaintextFromEnv()
+
 	// Create and start MCP server
 	cfg.Extensions = extensions
 	srv := mcp.NewServer(cfg)
+	srv.WarnRFCChannel(os.Stderr)
 	if err := srv.StartExtensions(context.Background()); err != nil {
 		return err
 	}

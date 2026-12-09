@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/oisee/vibing-steampunk/internal/untrusted"
 	"github.com/oisee/vibing-steampunk/pkg/adt"
 	"github.com/oisee/vibing-steampunk/pkg/config"
 	"github.com/spf13/cobra"
@@ -635,7 +636,7 @@ func runSearch(cmd *cobra.Command, args []string) error {
 	// Output results
 	fmt.Printf("Found %d objects:\n", len(filtered))
 	for _, r := range filtered {
-		fmt.Printf("  %-10s %-40s %s\n", r.Type, r.Name, r.PackageName)
+		fmt.Printf("  %-10s %-40s %s\n", untrusted.StripControl(r.Type), untrusted.StripControl(r.Name), untrusted.StripControl(r.PackageName))
 	}
 
 	return nil
@@ -778,7 +779,9 @@ func runSource(cmd *cobra.Command, args []string) error {
 		}
 	}
 
-	_, err = fmt.Fprint(out, source)
+	// Text read from SAP: terminal escape sequences and control characters
+	// are dropped before it reaches the terminal (tab, CR, LF are kept).
+	_, err = fmt.Fprint(out, untrusted.StripControl(source))
 	return err
 }
 

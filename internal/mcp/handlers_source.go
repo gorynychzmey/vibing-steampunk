@@ -134,7 +134,7 @@ func (s *Server) registerGetSource() {
 			mcp.Description("Method name for CLAS only: returns only the METHOD...ENDMETHOD block for the specified method (optional)"),
 		),
 		mcp.WithBoolean("include_context",
-			mcp.Description("Append compressed dependency context showing public API contracts of referenced classes/interfaces/FMs (default: true). Set to false to get raw source only."),
+			mcp.Description("Also return compressed dependency context (public API contracts of referenced classes/interfaces/FMs) as a separate content item (default: false)."),
 		),
 		mcp.WithNumber("max_deps",
 			mcp.Description("Maximum dependencies to resolve when include_context=true (default: 20)"),
@@ -242,8 +242,10 @@ func (s *Server) handleGetSource(ctx context.Context, request mcp.CallToolReques
 		return newToolResultError(fmt.Sprintf("GetSource failed: %v", err)), nil
 	}
 
-	// Append dependency context (default: true, set include_context=false to disable)
-	includeContext := true
+	// Dependency context is opt-in (include_context=true): it is built from
+	// the sources of other objects, so it is more text from SAP, and costs a
+	// round trip per dependency.
+	includeContext := false
 	if ic, ok := request.GetArguments()["include_context"].(bool); ok {
 		includeContext = ic
 	}
@@ -266,7 +268,6 @@ func (s *Server) handleGetSource(ctx context.Context, request mcp.CallToolReques
 			return mcp.NewToolResultText(adt.SourceUnchangedText(sum, includeContext)), nil
 		}
 	}
-	source := rawSource
 	contextPrologue := ""
 
 	if includeContext {
@@ -282,7 +283,6 @@ func (s *Server) handleGetSource(ctx context.Context, request mcp.CallToolReques
 			contextPrologue = result.Prologue +
 				fmt.Sprintf("\n* Context stats: %d deps found, %d resolved, %d failed",
 					result.Stats.DepsFound, result.Stats.DepsResolved, result.Stats.DepsFailed)
-			source = rawSource + "\n\n" + contextPrologue
 		}
 	}
 
@@ -301,7 +301,20 @@ func (s *Server) handleGetSource(ctx context.Context, request mcp.CallToolReques
 		return mcp.NewToolResultText(string(output)), nil
 	}
 
-	return mcp.NewToolResultText(source), nil
+	// The source and the context each in a delimited item of their own:
+	// never one text in which the source could imitate what follows it.
+	label := objectType + " " + name
+	if method != "" {
+		label += " method " + method
+	} else if include != "" {
+		label += " include " + include
+	}
+	res := newBackendResult("source of "+label, rawSource)
+	if contextPrologue != "" {
+		res.Content = append(res.Content, backendContent(
+			"dependency context of "+label+", compiled by vsp from the sources of the objects it references", contextPrologue))
+	}
+	return res, nil
 }
 
 // handleWriteSource handles the unified WriteSource tool call. It is a long

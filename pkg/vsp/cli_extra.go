@@ -13,6 +13,7 @@ import (
 
 	"encoding/json"
 
+	"github.com/oisee/vibing-steampunk/internal/untrusted"
 	"github.com/oisee/vibing-steampunk/pkg/abaplint"
 	"github.com/oisee/vibing-steampunk/pkg/adt"
 	"github.com/oisee/vibing-steampunk/pkg/graph"
@@ -422,7 +423,7 @@ func runQuery(cmd *cobra.Command, args []string) error {
 	// Header — column names
 	colNames := make([]string, len(result.Columns))
 	for i, c := range result.Columns {
-		colNames[i] = c.Name
+		colNames[i] = untrusted.StripControl(c.Name)
 	}
 	fmt.Println(strings.Join(colNames, "\t"))
 	fmt.Println(strings.Repeat("-", 80))
@@ -436,7 +437,7 @@ func runQuery(cmd *cobra.Command, args []string) error {
 		row := result.Rows[i]
 		vals := make([]string, len(colNames))
 		for j, col := range colNames {
-			vals[j] = fmt.Sprintf("%v", row[col])
+			vals[j] = untrusted.StripControl(fmt.Sprintf("%v", row[col]))
 		}
 		fmt.Println(strings.Join(vals, "\t"))
 		count++
@@ -481,7 +482,7 @@ func runGrep(cmd *cobra.Command, args []string) error {
 	totalMatches := 0
 	for _, obj := range result.Objects {
 		for _, m := range obj.Matches {
-			fmt.Printf("%s:%d: %s\n", obj.ObjectURL, m.LineNumber, strings.TrimSpace(m.MatchedLine))
+			fmt.Printf("%s:%d: %s\n", untrusted.StripControl(obj.ObjectURL), m.LineNumber, untrusted.StripControl(strings.TrimSpace(m.MatchedLine)))
 			totalMatches++
 		}
 	}
@@ -506,13 +507,14 @@ func runSystemInfo(cmd *cobra.Command, args []string) error {
 		return fmt.Errorf("failed to get system info: %w", err)
 	}
 
-	fmt.Printf("System:    %s\n", info.SystemID)
-	fmt.Printf("Host:      %s\n", info.HostName)
-	fmt.Printf("Client:    %s\n", info.Client)
-	fmt.Printf("SAP:       %s\n", info.SAPRelease)
-	fmt.Printf("ABAP:      %s\n", info.ABAPRelease)
-	fmt.Printf("Kernel:    %s\n", info.KernelRelease)
-	fmt.Printf("Database:  %s %s\n", info.DatabaseSystem, info.DatabaseRelease)
+	sc := untrusted.StripControl
+	fmt.Printf("System:    %s\n", sc(info.SystemID))
+	fmt.Printf("Host:      %s\n", sc(info.HostName))
+	fmt.Printf("Client:    %s\n", sc(info.Client))
+	fmt.Printf("SAP:       %s\n", sc(info.SAPRelease))
+	fmt.Printf("ABAP:      %s\n", sc(info.ABAPRelease))
+	fmt.Printf("Kernel:    %s\n", sc(info.KernelRelease))
+	fmt.Printf("Database:  %s %s\n", sc(info.DatabaseSystem), sc(info.DatabaseRelease))
 
 	// Check ZADT_VSP availability
 	_, searchErr := client.SearchObject(ctx, "ZCL_VSP_APC_HANDLER", 1)

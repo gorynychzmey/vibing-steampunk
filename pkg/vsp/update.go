@@ -1,31 +1,104 @@
 package vsp
 
 import (
+	"bytes"
 	"context"
+	"crypto/ed25519"
 	"crypto/sha256"
+	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
+	"net/url"
 	"os"
 	"path/filepath"
 	"regexp"
 	"runtime"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/spf13/cobra"
 )
 
-// updateAPIRoot is the GitHub REST host the release lookups are built on.
-// It is a variable so a test can point the whole flow at an httptest server.
-var updateAPIRoot = "https://api.github.com"
+// The update channel. An embedding binary (one that links pkg/vsp and calls
+// Run with its own extensions) sets these before Run, so that `update` fetches
+// its own releases, names its own assets and trusts its own signing key
+// instead of replacing itself with a plain vsp.
+var (
+	// UpdatePublicKeys holds the Ed25519 public keys a release's
+	// checksums.txt must be signed with: base64 of the 32-byte raw key,
+	// several separated by commas or white space (for a key rotation). It is
+	// meant to be set at build time (-X main.UpdatePublicKeys=... in
+	// cmd/vsp, which hands it over). Without a key, `update` refuses to
+	// install unless --insecure-unsigned is given.
+	UpdatePublicKeys = ""
+
+	// UpdateAssetName names the release asset for a tag and platform. Nil
+	// means vsp's own naming, vsp-<os>-<arch>[.exe].
+	UpdateAssetName func(tag, goos, goarch string) string
+
+	// UpdateProgramName is the name `update` uses in its messages and in
+	// the User-Agent of its requests.
+	UpdateProgramName = "vsp"
+)
 
 // defaultReleaseRepo is the repository releases are fetched from when the
 // binary carries no ReleaseRepo build stamp and --repo is not given.
 const defaultReleaseRepo = "oisee/vibing-steampunk"
+
+// checksumsAsset and signatureAsset are the release assets the verification
+// rests on: the sha256 list of every binary, and a detached Ed25519
+// signature over that file exactly as published.
+const (
+	checksumsAsset = "checksums.txt"
+	signatureAsset = "checksums.txt.sig"
+)
+
+// Download bounds. A release binary is tens of megabytes; anything past
+// maxUpdateBinary is refused rather than written to disk.
+const (
+	maxUpdateBinary    = 256 << 20
+	maxUpdateMetadata  = 4 << 20
+	maxUpdateChecksums = 64 << 10
+	maxUpdateSignature = 4 << 10
+
+	updateMetadataTimeout = 60 * time.Second
+	updateDownloadTimeout = 15 * time.Minute
+)
+
+// updateEndpoints is where release metadata and assets may come from. Every
+// URL the updater requests, including each redirect hop, must be https and
+// name one of these hosts exactly (with no explicit port), so a release
+// answer cannot send the download, or the token, anywhere else.
+type updateEndpoints struct {
+	apiRoot       string          // base of the release lookups
+	apiHosts      map[string]bool // hosts the metadata request may reach
+	downloadHosts map[string]bool // hosts the asset requests may reach
+	assetHosts    map[string]bool // hosts an asset's own URL may name
+	transport     http.RoundTripper
+}
+
+func defaultUpdateEndpoints() updateEndpoints {
+	return updateEndpoints{
+		apiRoot:  "https://api.github.com",
+		apiHosts: map[string]bool{"api.github.com": true},
+		downloadHosts: map[string]bool{
+			"github.com":                           true,
+			"objects.githubusercontent.com":        true,
+			"release-assets.githubusercontent.com": true,
+		},
+		assetHosts: map[string]bool{"github.com": true},
+	}
+}
+
+// updatePolicy is a variable so a test can point the whole flow at an
+// httptest TLS server; the https and host rules still apply there.
+var updatePolicy = defaultUpdateEndpoints()
 
 // releaseRepoRe matches an owner/name GitHub repository slug.
 var releaseRepoRe = regexp.MustCompile(`^[A-Za-z0-9-]+/[A-Za-z0-9._-]+$`)
@@ -57,8 +130,10 @@ type releaseAsset struct {
 }
 
 type release struct {
-	TagName string         `json:"tag_name"`
-	Assets  []releaseAsset `json:"assets"`
+	TagName    string         `json:"tag_name"`
+	Draft      bool           `json:"draft"`
+	Prerelease bool           `json:"prerelease"`
+	Assets     []releaseAsset `json:"assets"`
 }
 
 // updateReport is what --json prints and what the tests inspect.
@@ -67,9 +142,11 @@ type updateReport struct {
 	Current      string `json:"current"`
 	CurrentKnown bool   `json:"current_known"`
 	Latest       string `json:"latest"`
+	Prerelease   bool   `json:"prerelease,omitempty"`
 	Asset        string `json:"asset"`
 	Available    bool   `json:"update_available"`
 	Installed    bool   `json:"installed"`
+	Signed       bool   `json:"signature_verified,omitempty"`
 	Path         string `json:"path,omitempty"`
 	Size         int64  `json:"size,omitempty"`
 }
@@ -82,15 +159,20 @@ type updateOptions struct {
 	Check   bool
 	Force   bool
 	JSON    bool
+
+	Prerelease       bool // --prerelease: a pre-release or suffixed version may install
+	InsecureUnsigned bool // --insecure-unsigned: install on checksums alone when no key is built in
+	FollowSymlink    bool // --follow-symlink: replace the file a symlinked executable points at
 }
 
 var updateCmd = &cobra.Command{
 	Use:   "update",
-	Short: "Replace this binary with the latest GitHub release",
+	Short: "Replace this binary with the latest signed GitHub release",
 	Long: `Download the release built for this OS and architecture from the
 repository this binary was released from (github.com/oisee/vibing-steampunk
-unless the build stamped another one), verify it against checksums.txt, and
-swap it in place of the running executable.
+unless the build stamped another one), verify the signature of its
+checksums.txt against the release key built into this binary, verify the
+binary against checksums.txt, and swap it in place of the running executable.
 
   vsp update                  # install the latest release if it is newer
   vsp update --check          # only report what would happen
@@ -98,15 +180,26 @@ swap it in place of the running executable.
   vsp update --repo owner/name
   vsp update --force          # install even if not newer, or from a dev build
 
---repo overrides the repository to update from, for checking a fork other
-than the one this binary was built for.
+Trust: checksums.txt must carry a detached Ed25519 signature
+(checksums.txt.sig) made with a key whose public half was compiled into this
+binary. A build without such a key refuses to install; --insecure-unsigned
+installs on the checksums alone, which proves only that the download is the
+file the release names, not who published it.
 
-The current binary is kept as <path>.old until the swap has succeeded; on
-Windows the running executable cannot be deleted, so the .old file stays
-behind for you to remove.
+Releases are fetched over https from api.github.com and github.com (and
+GitHub's release-asset hosts) only; a redirect anywhere else, or to plain
+http, is refused, and the token is never sent on a redirect. Drafts are never
+installed; pre-releases and versions with a suffix (2.60.0-rc1) only with
+--prerelease.
 
-GITHUB_TOKEN or GH_TOKEN, when set, is sent to the GitHub API to lift the
-anonymous rate limit.`,
+A symlinked executable is refused unless --follow-symlink says to replace
+the file it points at. On Unix the new binary replaces the old one in a
+single rename; on Windows the running executable cannot be overwritten, so it
+is moved aside to <path>.old first and that file stays behind for you to
+remove.
+
+GITHUB_TOKEN or GH_TOKEN, when set, is sent to the GitHub API (only) to lift
+the anonymous rate limit.`,
 	Args: cobra.NoArgs,
 	RunE: func(cmd *cobra.Command, args []string) error {
 		opts := updateOptions{Current: Version}
@@ -115,6 +208,9 @@ anonymous rate limit.`,
 		opts.JSON, _ = cmd.Flags().GetBool("json")
 		opts.Tag, _ = cmd.Flags().GetString("version")
 		opts.Repo, _ = cmd.Flags().GetString("repo")
+		opts.Prerelease, _ = cmd.Flags().GetBool("prerelease")
+		opts.InsecureUnsigned, _ = cmd.Flags().GetBool("insecure-unsigned")
+		opts.FollowSymlink, _ = cmd.Flags().GetBool("follow-symlink")
 		_, err := runUpdate(cmd.Context(), opts, os.Stdout)
 		return err
 	},
@@ -126,19 +222,43 @@ func init() {
 	updateCmd.Flags().String("version", "", "Install this release tag instead of the latest (e.g. v2.57.0)")
 	updateCmd.Flags().String("repo", "", "Release repository to update from (default: the one this binary was built for)")
 	updateCmd.Flags().Bool("json", false, "Print the result as JSON")
+	updateCmd.Flags().Bool("prerelease", false, "Allow a pre-release, or a version with a suffix such as -rc1")
+	updateCmd.Flags().Bool("insecure-unsigned", false, "Install without a signature check when this build has no release key (checksums only)")
+	updateCmd.Flags().Bool("follow-symlink", false, "If the executable is a symlink, replace the file it points at")
 	rootCmd.AddCommand(updateCmd)
 }
 
+func progName() string {
+	if UpdateProgramName != "" {
+		return UpdateProgramName
+	}
+	return "vsp"
+}
+
+func releaseAssetName(tag string) string {
+	if UpdateAssetName != nil {
+		return UpdateAssetName(tag, runtime.GOOS, runtime.GOARCH)
+	}
+	return assetName(runtime.GOOS, runtime.GOARCH)
+}
+
 // runUpdate is the whole command behind a testable seam: the release comes
-// from updateAPIRoot and the repository resolved by resolveReleaseRepo, and
+// from updatePolicy and the repository resolved by resolveReleaseRepo, and
 // the binary goes to opts.Target.
 func runUpdate(ctx context.Context, opts updateOptions, out io.Writer) (*updateReport, error) {
 	if ctx == nil {
 		ctx = context.Background()
 	}
+	prog := progName()
 	repo, err := resolveReleaseRepo(opts.Repo, ReleaseRepo)
 	if err != nil {
 		return nil, err
+	}
+	// Parsed before any request: a malformed built-in key is a broken
+	// build, and must not surface only after a download.
+	keys, err := parsePublicKeys(UpdatePublicKeys)
+	if err != nil {
+		return nil, fmt.Errorf("release signing key built into this binary: %w", err)
 	}
 	if opts.Repo != "" && ReleaseRepo != "" && !strings.EqualFold(ReleaseRepo, opts.Repo) && !opts.JSON {
 		fmt.Fprintf(out, "note: this build was released from %s; --repo points at %s\n", ReleaseRepo, opts.Repo)
@@ -147,8 +267,11 @@ func runUpdate(ctx context.Context, opts updateOptions, out io.Writer) (*updateR
 	if err != nil {
 		return nil, err
 	}
+	if rel.Draft {
+		return nil, fmt.Errorf("release %s in %s is a draft; drafts are never installed", rel.TagName, repo)
+	}
 
-	asset := assetName(runtime.GOOS, runtime.GOARCH)
+	asset := releaseAssetName(rel.TagName)
 	rep := &updateReport{
 		Repo:    repo,
 		Current: strings.TrimPrefix(opts.Current, "v"),
@@ -160,6 +283,7 @@ func runUpdate(ctx context.Context, opts updateOptions, out io.Writer) (*updateR
 	if !latestOK {
 		return nil, fmt.Errorf("release tag %q is not a version", rel.TagName)
 	}
+	rep.Prerelease = rel.Prerelease || latest.pre != ""
 	rep.CurrentKnown = curOK
 	rep.Available = !curOK || newerThan(latest, cur)
 
@@ -167,80 +291,119 @@ func runUpdate(ctx context.Context, opts updateOptions, out io.Writer) (*updateR
 		if opts.JSON {
 			return rep, printJSONTo(out, rep)
 		}
+		pre := ""
+		if rep.Prerelease {
+			pre = ", a pre-release: --prerelease installs it"
+		}
 		switch {
 		case !curOK:
-			fmt.Fprintf(out, "vsp %s: version unknown, latest in %s is %s (%s); --force installs it\n", rep.Current, repo, rep.Latest, asset)
+			fmt.Fprintf(out, "%s %s: version unknown, latest in %s is %s (%s%s); --force installs it\n", prog, rep.Current, repo, rep.Latest, asset, pre)
 		case rep.Available:
-			fmt.Fprintf(out, "vsp %s, latest in %s is %s (%s): update available\n", rep.Current, repo, rep.Latest, asset)
+			fmt.Fprintf(out, "%s %s, latest in %s is %s (%s%s): update available\n", prog, rep.Current, repo, rep.Latest, asset, pre)
 		default:
-			fmt.Fprintf(out, "vsp %s is the latest in %s\n", rep.Current, repo)
+			fmt.Fprintf(out, "%s %s is the latest in %s\n", prog, rep.Current, repo)
+		}
+		if len(keys) == 0 {
+			fmt.Fprintf(out, "note: this build has no release signing key; installing needs --insecure-unsigned\n")
 		}
 		return rep, nil
 	}
 
+	if rep.Prerelease && !opts.Prerelease {
+		return rep, fmt.Errorf("release %s in %s is a pre-release; --prerelease installs it", rel.TagName, repo)
+	}
 	if !opts.Force {
 		if !curOK {
-			return rep, fmt.Errorf("vsp %s is not a release version; --force installs %s from %s (%s)", rep.Current, rep.Latest, repo, asset)
+			return rep, fmt.Errorf("%s %s is not a release version; --force installs %s from %s (%s)", prog, rep.Current, rep.Latest, repo, asset)
 		}
 		if !rep.Available {
 			if opts.JSON {
 				return rep, printJSONTo(out, rep)
 			}
 			if newerThan(cur, latest) {
-				fmt.Fprintf(out, "vsp %s is newer than %s in %s; --force installs it anyway\n", rep.Current, rep.Latest, repo)
+				fmt.Fprintf(out, "%s %s is newer than %s in %s; --force installs it anyway\n", prog, rep.Current, rep.Latest, repo)
 			} else {
-				fmt.Fprintf(out, "vsp %s is the latest in %s\n", rep.Current, repo)
+				fmt.Fprintf(out, "%s %s is the latest in %s\n", prog, rep.Current, repo)
 			}
 			return rep, nil
 		}
 	}
-
-	var dl *releaseAsset
-	for i := range rel.Assets {
-		if rel.Assets[i].Name == asset {
-			dl = &rel.Assets[i]
-			break
-		}
+	if len(keys) == 0 && !opts.InsecureUnsigned {
+		return rep, fmt.Errorf("this build of %s has no release signing key, so the publisher of %s cannot be verified; refusing to install (--insecure-unsigned installs on checksums alone)", prog, rel.TagName)
 	}
+
+	dl := findAsset(rel, asset)
 	if dl == nil {
 		return rep, missingAssetError(rel.TagName, asset, runtime.GOOS, runtime.GOARCH)
 	}
-	var sums *releaseAsset
-	for i := range rel.Assets {
-		if rel.Assets[i].Name == "checksums.txt" {
-			sums = &rel.Assets[i]
-			break
+	sums := findAsset(rel, checksumsAsset)
+	if sums == nil {
+		return rep, fmt.Errorf("release %s has no %s; refusing to install unverified", rel.TagName, checksumsAsset)
+	}
+	var sig *releaseAsset
+	if len(keys) > 0 {
+		if sig = findAsset(rel, signatureAsset); sig == nil {
+			return rep, fmt.Errorf("release %s has no %s; refusing to install unsigned", rel.TagName, signatureAsset)
 		}
 	}
-	if sums == nil {
-		return rep, fmt.Errorf("release %s has no checksums.txt; refusing to install unverified", rel.TagName)
+	// Every asset must be one of this repository's own release downloads,
+	// on the release host, before anything is fetched.
+	for _, a := range []*releaseAsset{dl, sums, sig} {
+		if a == nil {
+			continue
+		}
+		if err := checkAssetURL(a.URL, repo); err != nil {
+			return rep, fmt.Errorf("asset %s: %w", a.Name, err)
+		}
 	}
-	sumsText, err := fetchBody(ctx, sums.URL)
+
+	sumsText, err := fetchBody(ctx, sums.URL, maxUpdateChecksums)
 	if err != nil {
-		return rep, fmt.Errorf("checksums.txt: %w", err)
+		return rep, fmt.Errorf("%s: %w", checksumsAsset, err)
+	}
+	if len(keys) > 0 {
+		sigBytes, err := fetchBody(ctx, sig.URL, maxUpdateSignature)
+		if err != nil {
+			return rep, fmt.Errorf("%s: %w", signatureAsset, err)
+		}
+		if err := verifyChecksumsSignature(sumsText, sigBytes, keys); err != nil {
+			return rep, fmt.Errorf("release %s: %w; nothing installed", rel.TagName, err)
+		}
+		rep.Signed = true
+	} else if !opts.JSON {
+		fmt.Fprintf(out, "WARNING: installing %s without a signature check (--insecure-unsigned): the checksums prove only that the download matches the release, not who published it\n", rel.TagName)
 	}
 	want, ok := checksumFor(string(sumsText), asset)
 	if !ok {
-		return rep, fmt.Errorf("checksums.txt of %s has no entry for %s; refusing to install unverified", rel.TagName, asset)
+		return rep, fmt.Errorf("%s of %s has no entry for %s; refusing to install unverified", checksumsAsset, rel.TagName, asset)
+	}
+	if dl.Size > maxUpdateBinary {
+		return rep, fmt.Errorf("%s is %d bytes, over the %d-byte limit; nothing installed", asset, dl.Size, maxUpdateBinary)
 	}
 
 	target := opts.Target
 	if target == "" {
-		target, err = executableTarget(out)
+		target, err = executableTarget(out, opts.FollowSymlink)
 		if err != nil {
 			return rep, err
 		}
 	}
 	rep.Path = target
 
+	// The download lands next to the target (so the final rename stays
+	// within one directory) under a hidden name and mode 0600: it is not
+	// executable until it has been verified.
 	tmp, err := os.CreateTemp(filepath.Dir(target), ".vsp-update-*")
 	if err != nil {
 		return rep, fmt.Errorf("cannot write next to %s: %w", target, err)
 	}
 	tmpPath := tmp.Name()
-	size, got, err := downloadTo(ctx, dl.URL, tmp)
+	size, got, err := downloadTo(ctx, dl.URL, tmp, maxUpdateBinary)
 	if cerr := tmp.Close(); err == nil {
 		err = cerr
+	}
+	if err == nil && dl.Size > 0 && size != dl.Size {
+		err = fmt.Errorf("got %d bytes, the release says %d", size, dl.Size)
 	}
 	if err != nil {
 		os.Remove(tmpPath)
@@ -248,10 +411,14 @@ func runUpdate(ctx context.Context, opts updateOptions, out io.Writer) (*updateR
 	}
 	if got != want {
 		os.Remove(tmpPath)
-		return rep, fmt.Errorf("%s: sha256 %s does not match checksums.txt (%s); nothing installed", asset, got, want)
+		return rep, fmt.Errorf("%s: sha256 %s does not match %s (%s); nothing installed", asset, got, checksumsAsset, want)
 	}
 	if runtime.GOOS != "windows" {
-		if err := os.Chmod(tmpPath, 0o755); err != nil {
+		mode := os.FileMode(0o755)
+		if fi, err := os.Stat(target); err == nil && fi.Mode().Perm()&0o100 != 0 {
+			mode = fi.Mode().Perm()
+		}
+		if err := os.Chmod(tmpPath, mode); err != nil {
 			os.Remove(tmpPath)
 			return rep, err
 		}
@@ -264,42 +431,69 @@ func runUpdate(ctx context.Context, opts updateOptions, out io.Writer) (*updateR
 	rep.Size = size
 
 	old := target + ".old"
-	leftover := os.Remove(old) != nil
+	leftover := false
+	if _, err := os.Lstat(old); err == nil {
+		leftover = os.Remove(old) != nil
+	}
 	if opts.JSON {
 		return rep, printJSONTo(out, rep)
 	}
-	fmt.Fprintf(out, "vsp %s → %s (%s, %s) installed to %s from %s\n", rep.Current, rep.Latest, asset, formatSize(size), target, repo)
+	fmt.Fprintf(out, "%s %s → %s (%s, %s) installed to %s from %s\n", prog, rep.Current, rep.Latest, asset, formatSize(size), target, repo)
 	if leftover {
 		fmt.Fprintf(out, "%s can be deleted later\n", old)
 	}
 	return rep, nil
 }
 
-// executableTarget resolves the running binary; a symlink is followed and the
-// file it points at is what gets replaced, since replacing the link would
-// silently detach it from the install it was managing.
-func executableTarget(out io.Writer) (string, error) {
+func findAsset(rel *release, name string) *releaseAsset {
+	for i := range rel.Assets {
+		if rel.Assets[i].Name == name {
+			return &rel.Assets[i]
+		}
+	}
+	return nil
+}
+
+// executableTarget resolves the running binary. A symlink is replaced only
+// on --follow-symlink: replacing the file it points at changes whatever else
+// links to it, and replacing the link would detach it from the install it
+// was managing, so neither happens without the operator saying which.
+func executableTarget(out io.Writer, followSymlink bool) (string, error) {
 	exe, err := os.Executable()
 	if err != nil {
 		return "", err
 	}
+	return resolveTarget(exe, out, followSymlink)
+}
+
+func resolveTarget(exe string, out io.Writer, followSymlink bool) (string, error) {
 	real, err := filepath.EvalSymlinks(exe)
 	if err != nil {
 		return "", err
 	}
 	if real != exe {
+		if !followSymlink {
+			return "", fmt.Errorf("%s is a symlink to %s; refusing to replace either (--follow-symlink replaces %s)", exe, real, real)
+		}
 		fmt.Fprintf(out, "%s is a symlink; replacing its target %s\n", exe, real)
 	}
 	return real, nil
 }
 
-// replaceExecutable moves target aside as target.old and puts tmp in its
-// place. Both steps are renames within one directory, so nothing is ever
-// half-written, and a running executable can be renamed on Windows where it
-// cannot be overwritten. A failed second rename puts the original back.
+// replaceExecutable puts tmp in place of target. On Unix that is one
+// rename over the target, which is atomic: the path names the old binary or
+// the new one, never neither. Windows cannot rename over a running
+// executable, so there target is first moved aside as target.old, and a
+// failed second rename puts the original back.
 func replaceExecutable(target, tmp string) error {
+	if runtime.GOOS != "windows" {
+		if err := os.Rename(tmp, target); err != nil {
+			return fmt.Errorf("installing %s failed: %w (previous binary untouched)", target, err)
+		}
+		return nil
+	}
 	old := target + ".old"
-	// A leftover from an earlier update on Windows would block the first rename.
+	// A leftover from an earlier update would block the first rename.
 	_ = os.Remove(old)
 	if err := os.Rename(target, old); err != nil {
 		return fmt.Errorf("cannot move %s aside: %w", target, err)
@@ -313,40 +507,125 @@ func replaceExecutable(target, tmp string) error {
 	return nil
 }
 
-// parseVersion reads a release tag or ldflags version as major.minor.patch.
-// A leading v and any -prerelease or +build suffix are tolerated; "dev" and
-// other non-numeric strings are unknown, not zero.
-func parseVersion(s string) ([3]int, bool) {
-	var v [3]int
-	s = strings.TrimSpace(strings.TrimPrefix(s, "v"))
-	if i := strings.IndexAny(s, "-+"); i >= 0 {
+// version is a release tag or ldflags version: any number of numeric
+// components (vsp has three, an embedder may have four) and an optional
+// -prerelease suffix. +build metadata is ignored, as semver says.
+type version struct {
+	nums []int
+	pre  string
+}
+
+func (v version) String() string {
+	parts := make([]string, len(v.nums))
+	for i, n := range v.nums {
+		parts[i] = strconv.Itoa(n)
+	}
+	s := strings.Join(parts, ".")
+	if v.pre != "" {
+		s += "-" + v.pre
+	}
+	return s
+}
+
+// parseVersion reads a release tag or ldflags version. A leading v is
+// tolerated; the -suffix is kept (it ranks below the plain version); "dev"
+// and other non-numeric strings are unknown, not zero.
+func parseVersion(s string) (version, bool) {
+	s = strings.TrimSpace(strings.TrimPrefix(strings.TrimSpace(s), "v"))
+	if i := strings.IndexByte(s, '+'); i >= 0 {
 		s = s[:i]
 	}
+	var v version
+	if i := strings.IndexByte(s, '-'); i >= 0 {
+		v.pre = s[i+1:]
+		s = s[:i]
+		if v.pre == "" || !preReleaseRe.MatchString(v.pre) {
+			return version{}, false
+		}
+	}
 	if s == "" {
-		return v, false
+		return version{}, false
 	}
 	parts := strings.Split(s, ".")
-	if len(parts) > 3 {
-		return v, false
+	if len(parts) > 6 {
+		return version{}, false
 	}
-	for i, p := range parts {
+	for _, p := range parts {
 		n, err := strconv.Atoi(p)
 		if err != nil || n < 0 {
-			return [3]int{}, false
+			return version{}, false
 		}
-		v[i] = n
+		v.nums = append(v.nums, n)
 	}
 	return v, true
 }
 
-func newerThan(a, b [3]int) bool {
-	for i := range a {
-		if a[i] != b[i] {
-			return a[i] > b[i]
+var preReleaseRe = regexp.MustCompile(`^[0-9A-Za-z-]+(\.[0-9A-Za-z-]+)*$`)
+
+// compareVersions orders a and b: numeric components first (missing ones
+// count as zero), then a version without a suffix above one with, then the
+// suffixes by semver's rules (dot-separated, numeric identifiers
+// numerically and below alphanumeric ones).
+func compareVersions(a, b version) int {
+	n := len(a.nums)
+	if len(b.nums) > n {
+		n = len(b.nums)
+	}
+	for i := 0; i < n; i++ {
+		var x, y int
+		if i < len(a.nums) {
+			x = a.nums[i]
+		}
+		if i < len(b.nums) {
+			y = b.nums[i]
+		}
+		if x != y {
+			if x > y {
+				return 1
+			}
+			return -1
 		}
 	}
-	return false
+	switch {
+	case a.pre == b.pre:
+		return 0
+	case a.pre == "":
+		return 1
+	case b.pre == "":
+		return -1
+	}
+	ap, bp := strings.Split(a.pre, "."), strings.Split(b.pre, ".")
+	for i := 0; i < len(ap) && i < len(bp); i++ {
+		x, xerr := strconv.Atoi(ap[i])
+		y, yerr := strconv.Atoi(bp[i])
+		switch {
+		case xerr == nil && yerr == nil:
+			if x != y {
+				if x > y {
+					return 1
+				}
+				return -1
+			}
+		case xerr == nil:
+			return -1
+		case yerr == nil:
+			return 1
+		default:
+			if c := strings.Compare(ap[i], bp[i]); c != 0 {
+				return c
+			}
+		}
+	}
+	switch {
+	case len(ap) > len(bp):
+		return 1
+	case len(ap) < len(bp):
+		return -1
+	}
+	return 0
 }
+
+func newerThan(a, b version) bool { return compareVersions(a, b) > 0 }
 
 // assetName is the release asset name .github/ci/release.sh builds (asset_of).
 func assetName(goos, goarch string) string {
@@ -396,25 +675,135 @@ func checksumFor(text, asset string) (string, bool) {
 	return "", false
 }
 
+// parsePublicKeys reads UpdatePublicKeys: base64 raw Ed25519 keys separated
+// by commas or white space. Empty means no key.
+func parsePublicKeys(s string) ([]ed25519.PublicKey, error) {
+	var keys []ed25519.PublicKey
+	for _, f := range strings.FieldsFunc(s, func(r rune) bool { return r == ',' || r == ' ' || r == '\t' || r == '\n' || r == '\r' }) {
+		b, err := base64.StdEncoding.DecodeString(f)
+		if err != nil {
+			return nil, fmt.Errorf("key %q is not base64: %w", f, err)
+		}
+		if len(b) != ed25519.PublicKeySize {
+			return nil, fmt.Errorf("key %q is %d bytes, an Ed25519 public key is %d", f, len(b), ed25519.PublicKeySize)
+		}
+		keys = append(keys, ed25519.PublicKey(b))
+	}
+	return keys, nil
+}
+
+// verifyChecksumsSignature checks a detached Ed25519 signature over the
+// checksums file exactly as downloaded. The signature file holds either the
+// raw 64 bytes (openssl pkeyutl -sign -rawin) or their base64.
+func verifyChecksumsSignature(sums, sig []byte, keys []ed25519.PublicKey) error {
+	raw := sig
+	if len(raw) != ed25519.SignatureSize {
+		dec, err := base64.StdEncoding.DecodeString(string(bytes.TrimSpace(sig)))
+		if err != nil || len(dec) != ed25519.SignatureSize {
+			return fmt.Errorf("%s is not an Ed25519 signature", signatureAsset)
+		}
+		raw = dec
+	}
+	for _, k := range keys {
+		if ed25519.Verify(k, sums, raw) {
+			return nil
+		}
+	}
+	return fmt.Errorf("the signature of %s does not verify against the release key built into this binary", checksumsAsset)
+}
+
+// checkUpdateURL is the rule for every request and redirect hop: https,
+// no credentials in the URL, and a host from the allowed set exactly (an
+// explicit port makes the host differ, so it is refused too).
+func checkUpdateURL(u *url.URL, allowed map[string]bool) error {
+	if u.Scheme != "https" {
+		return fmt.Errorf("%s is not https", safeURL(u))
+	}
+	if u.User != nil {
+		return fmt.Errorf("%s carries credentials", safeURL(u))
+	}
+	if !allowed[strings.ToLower(u.Host)] {
+		return fmt.Errorf("%s is not a release host", u.Host)
+	}
+	return nil
+}
+
+// checkAssetURL pins an asset to this repository's own release downloads
+// on the release host.
+func checkAssetURL(raw, repo string) error {
+	u, err := url.Parse(raw)
+	if err != nil {
+		return fmt.Errorf("download URL does not parse: %w", err)
+	}
+	if err := checkUpdateURL(u, updatePolicy.assetHosts); err != nil {
+		return err
+	}
+	prefix := "/" + repo + "/releases/download/"
+	if len(u.Path) <= len(prefix) || !strings.EqualFold(u.Path[:len(prefix)], prefix) || strings.Contains(u.Path, "/../") {
+		return fmt.Errorf("%s is not a release download of %s", safeURL(u), repo)
+	}
+	return nil
+}
+
+// safeURL drops the query, which on a release-asset host holds a signed
+// download token.
+func safeURL(u *url.URL) string {
+	return u.Scheme + "://" + u.Host + u.Path
+}
+
+// updateClient is the HTTP client for one class of request. Every redirect
+// hop is checked against the same allowed hosts and loses the
+// Authorization header, whatever host it names: net/http itself keeps the
+// header for a subdomain or another port of the same host.
+func updateClient(allowed map[string]bool, timeout time.Duration) *http.Client {
+	tr := updatePolicy.transport
+	if tr == nil {
+		tr = &http.Transport{
+			Proxy:                 http.ProxyFromEnvironment,
+			DialContext:           (&net.Dialer{Timeout: 15 * time.Second, KeepAlive: 30 * time.Second}).DialContext,
+			TLSHandshakeTimeout:   15 * time.Second,
+			ResponseHeaderTimeout: 30 * time.Second,
+			ForceAttemptHTTP2:     true,
+		}
+	}
+	return &http.Client{
+		Transport: tr,
+		Timeout:   timeout,
+		CheckRedirect: func(req *http.Request, via []*http.Request) error {
+			if len(via) >= 5 {
+				return errors.New("too many redirects")
+			}
+			if err := checkUpdateURL(req.URL, allowed); err != nil {
+				return fmt.Errorf("redirect refused: %w", err)
+			}
+			req.Header.Del("Authorization")
+			return nil
+		},
+	}
+}
+
 func fetchRelease(ctx context.Context, repo, tag string) (*release, error) {
-	base := updateAPIRoot + "/repos/" + repo + "/releases"
-	url := base + "/latest"
+	base := updatePolicy.apiRoot + "/repos/" + repo + "/releases"
+	rawURL := base + "/latest"
 	if tag != "" {
 		if _, ok := parseVersion(tag); ok && !strings.HasPrefix(tag, "v") {
 			tag = "v" + tag
 		}
-		url = base + "/tags/" + tag
+		rawURL = base + "/tags/" + url.PathEscape(tag)
 	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, rawURL, nil)
 	if err != nil {
 		return nil, err
 	}
+	if err := checkUpdateURL(req.URL, updatePolicy.apiHosts); err != nil {
+		return nil, fmt.Errorf("release lookup: %w", err)
+	}
 	req.Header.Set("Accept", "application/vnd.github+json")
-	req.Header.Set("User-Agent", "vsp/"+Version)
+	req.Header.Set("User-Agent", progName()+"/"+Version)
 	if tok := githubToken(); tok != "" {
 		req.Header.Set("Authorization", "Bearer "+tok)
 	}
-	resp, err := http.DefaultClient.Do(req)
+	resp, err := updateClient(updatePolicy.apiHosts, updateMetadataTimeout).Do(req)
 	if err != nil {
 		return nil, err
 	}
@@ -429,10 +818,14 @@ func fetchRelease(ctx context.Context, repo, tag string) (*release, error) {
 	}
 	if resp.StatusCode != http.StatusOK {
 		body, _ := io.ReadAll(io.LimitReader(resp.Body, 512))
-		return nil, fmt.Errorf("GET %s: %s: %s", url, resp.Status, strings.TrimSpace(string(body)))
+		return nil, fmt.Errorf("GET %s: %s: %s", rawURL, resp.Status, strings.TrimSpace(string(body)))
+	}
+	body, err := readLimited(resp.Body, maxUpdateMetadata)
+	if err != nil {
+		return nil, fmt.Errorf("release JSON: %w", err)
 	}
 	var rel release
-	if err := json.NewDecoder(resp.Body).Decode(&rel); err != nil {
+	if err := json.Unmarshal(body, &rel); err != nil {
 		return nil, fmt.Errorf("release JSON: %w", err)
 	}
 	if rel.TagName == "" {
@@ -441,8 +834,8 @@ func fetchRelease(ctx context.Context, repo, tag string) (*release, error) {
 	return &rel, nil
 }
 
-// githubToken is only sent to the API host. Asset downloads redirect to a
-// CDN where a bearer token is at best dropped, so they stay anonymous.
+// githubToken is only sent to the API host. Asset downloads stay anonymous,
+// and no redirect carries it (updateClient).
 func githubToken() string {
 	if t := os.Getenv("GITHUB_TOKEN"); t != "" {
 		return t
@@ -450,44 +843,63 @@ func githubToken() string {
 	return os.Getenv("GH_TOKEN")
 }
 
-func openDownload(ctx context.Context, url string) (*http.Response, error) {
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
+func openDownload(ctx context.Context, rawURL string) (*http.Response, error) {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, rawURL, nil)
 	if err != nil {
 		return nil, err
 	}
-	req.Header.Set("User-Agent", "vsp/"+Version)
-	resp, err := http.DefaultClient.Do(req)
+	if err := checkUpdateURL(req.URL, updatePolicy.downloadHosts); err != nil {
+		return nil, err
+	}
+	req.Header.Set("User-Agent", progName()+"/"+Version)
+	resp, err := updateClient(updatePolicy.downloadHosts, updateDownloadTimeout).Do(req)
 	if err != nil {
 		return nil, err
 	}
 	if resp.StatusCode != http.StatusOK {
 		resp.Body.Close()
-		return nil, fmt.Errorf("GET %s: %s", url, resp.Status)
+		return nil, fmt.Errorf("GET %s: %s", safeURL(req.URL), resp.Status)
 	}
 	return resp, nil
 }
 
-func fetchBody(ctx context.Context, url string) ([]byte, error) {
-	resp, err := openDownload(ctx, url)
+// readLimited reads r whole, and fails rather than truncates past limit.
+func readLimited(r io.Reader, limit int64) ([]byte, error) {
+	b, err := io.ReadAll(io.LimitReader(r, limit+1))
+	if err != nil {
+		return nil, err
+	}
+	if int64(len(b)) > limit {
+		return nil, fmt.Errorf("larger than the %d-byte limit", limit)
+	}
+	return b, nil
+}
+
+func fetchBody(ctx context.Context, rawURL string, limit int64) ([]byte, error) {
+	resp, err := openDownload(ctx, rawURL)
 	if err != nil {
 		return nil, err
 	}
 	defer resp.Body.Close()
-	return io.ReadAll(io.LimitReader(resp.Body, 1<<20))
+	return readLimited(resp.Body, limit)
 }
 
-// downloadTo streams url into w and returns the byte count and the sha256
-// of what was written, so the verification never re-reads the file.
-func downloadTo(ctx context.Context, url string, w io.Writer) (int64, string, error) {
-	resp, err := openDownload(ctx, url)
+// downloadTo streams url into w, at most limit bytes, and returns the byte
+// count and the sha256 of what was written, so the verification never
+// re-reads the file.
+func downloadTo(ctx context.Context, rawURL string, w io.Writer, limit int64) (int64, string, error) {
+	resp, err := openDownload(ctx, rawURL)
 	if err != nil {
 		return 0, "", err
 	}
 	defer resp.Body.Close()
 	h := sha256.New()
-	n, err := io.Copy(io.MultiWriter(w, h), resp.Body)
+	n, err := io.Copy(io.MultiWriter(w, h), io.LimitReader(resp.Body, limit+1))
 	if err != nil {
 		return n, "", err
+	}
+	if n > limit {
+		return n, "", fmt.Errorf("larger than the %d-byte limit", limit)
 	}
 	return n, hex.EncodeToString(h.Sum(nil)), nil
 }

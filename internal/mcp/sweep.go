@@ -832,7 +832,7 @@ func classifyError(text string) (Verdict, string) {
 // to an oracle rather than reported as a failure. The phrases are the ones the
 // handlers actually emit.
 func looksEmpty(text string) bool {
-	trimmed := strings.TrimSpace(text)
+	trimmed := strings.TrimSpace(backendPayloads(text))
 	if trimmed == "" || trimmed == "[]" || trimmed == "{}" {
 		return true
 	}
