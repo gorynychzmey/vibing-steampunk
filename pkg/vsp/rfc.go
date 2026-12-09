@@ -141,6 +141,12 @@ use ADT over HTTP for stateful, token-protected flows. On a read-only system
 	SilenceUsage: true,
 	RunE: func(cmd *cobra.Command, args []string) error {
 		req := saprfc.ADTRequest{Method: args[0], URI: args[1]}
+		// The debugger is debugging whatever the method.
+		if strings.Contains(strings.ToLower(req.URI), "/debugger") {
+			if err := cliDebugGateCmd(cmd, "RFCADT debugger"); err != nil {
+				return err
+			}
+		}
 		if !rfcADTReadMethod(req.Method) {
 			if err := rfcWriteGate(cmd, "RFCADT "+strings.ToUpper(req.Method)); err != nil {
 				return err

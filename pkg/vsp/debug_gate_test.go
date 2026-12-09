@@ -14,6 +14,7 @@ func TestCLIDebugCommandsRefusedOnAReadOnlySystem(t *testing.T) {
 		{"debug"},
 		{"debug", "ui"},
 		{"trace", "unit", "ZDEMO_UNIT"},
+		{"rfc", "adt", "GET", "/sap/bc/adt/debugger/breakpoints"},
 	} {
 		env := map[string]string{"SAP_READ_ONLY": "true", "SAP_ALLOWED_OPS": "", "SAP_DISALLOWED_OPS": ""}
 		requests, err := runEnvOnlyCLI(t, env, args...)
