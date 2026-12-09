@@ -9,8 +9,7 @@ import (
 
 func rfcFreeSQLServer(t *testing.T, block bool) *Server {
 	t.Helper()
-	t.Setenv("HOME", t.TempDir())
-	t.Chdir(t.TempDir())
+	homeDir(t)
 	return NewServer(&Config{
 		BaseURL:      "http://127.0.0.1:1",
 		Username:     "u",

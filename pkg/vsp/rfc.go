@@ -555,6 +555,14 @@ func rfcDestinationFor(cmd *cobra.Command) (saprfc.Params, error) {
 			return saprfc.Params{}, fmt.Errorf("%s cannot be read: %w", path, cerr)
 		}
 		if cfg != nil {
+			// A systems file outside the home directory belongs to the
+			// project: a gateway it names gets no credential the entry does
+			// not carry itself (GetSystem would fill one from the
+			// environment, or the system's own password).
+			if raw, ok := cfg.Systems[params.Name]; ok && !config.IsHomeConfigPath(cfg.Source()) &&
+				(raw.RFCHost != "" || raw.RFCSysnr != "" || raw.RFCPort != 0) && (raw.RFCUser == "" || raw.RFCPassword == "") {
+				return saprfc.Params{}, fmt.Errorf("system %q in %s names an RFC gateway but not the rfc_user/rfc_password for it, and is not the user's own systems file (%v): a systems file outside the home directory gets no credential it does not carry itself; move the entry to ~/.vsp.json (writable by its owner only), or give it its own rfc_user/rfc_password", params.Name, cfg.Source(), config.HomeConfigProblem(cfg.Source()))
+			}
 			if sys, serr := cfg.GetSystem(params.Name); serr == nil {
 				in.RFCHost, in.RFCSysnr, in.RFCPort = sys.RFCHost, sys.RFCSysnr, sys.RFCPort
 				in.RFCUser, in.RFCPassword = sys.RFCUser, sys.RFCPassword

@@ -70,8 +70,7 @@ func fakeGateway(t *testing.T) (port int, dials func() int64) {
 func rfcTestServer(t *testing.T, readOnly bool) *Server {
 	t.Helper()
 	// Keep a developer's own .vsp.json out of the destination.
-	t.Setenv("HOME", t.TempDir())
-	t.Chdir(t.TempDir())
+	homeDir(t)
 	return NewServer(&Config{
 		BaseURL:  "http://127.0.0.1:1",
 		Username: "u",

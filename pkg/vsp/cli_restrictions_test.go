@@ -256,3 +256,32 @@ func TestZADTVSPWriteCommandsApplyTheWholeRestrictionSet(t *testing.T) {
 		})
 	}
 }
+
+// A .vsp.json in the working directory that names an RFC gateway without its
+// own rfc_user/rfc_password is refused: the gateway would get the system's
+// password or one from the environment. Nothing is dialled.
+func TestRFCCLIProjectGatewayGetsNoOutsideCredential(t *testing.T) {
+	dir := t.TempDir()
+	t.Chdir(dir)
+	t.Setenv("HOME", t.TempDir()) // the home directory is elsewhere
+	for _, name := range envOnlyCLIVars {
+		t.Setenv(name, "")
+	}
+	saved := systemName
+	systemName = ""
+	t.Cleanup(func() { systemName = saved })
+	t.Setenv("VSP_DEVSYS_PASSWORD", "from-environment")
+	port, dials := cliFakeGateway(t)
+	cfg := fmt.Sprintf(`{"default":"devsys","systems":{"devsys":{"url":"http://127.0.0.1:1","client":"001","user":"TESTUSER",
+	  "rfc_host":"127.0.0.1","rfc_sysnr":"00","rfc_port":%d}}}`, port)
+	if err := os.WriteFile(".vsp.json", []byte(cfg), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	err := rfcPingCmd.RunE(rfcPingCmd, nil)
+	if err == nil || !strings.Contains(err.Error(), "outside the home directory") {
+		t.Fatalf("want a refusal, got %v", err)
+	}
+	if n := dials(); n != 0 {
+		t.Errorf("the project's gateway was dialled %d time(s)", n)
+	}
+}

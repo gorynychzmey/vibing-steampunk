@@ -2,6 +2,7 @@ package mcp
 
 import (
 	"context"
+	"fmt"
 	"os"
 	"strings"
 	"testing"
@@ -78,5 +79,29 @@ func TestRFCDestinationRefusesAnUnreadableSystemsFile(t *testing.T) {
 	}
 	if _, err := s.rfcDestination(map[string]any{}); err == nil || !strings.Contains(err.Error(), "rfc_hots") {
 		t.Fatalf("want the systems file's error, got %v", err)
+	}
+}
+
+// A .vsp.json in the working directory may not send the server's own logon
+// (or a password from the environment) to a gateway it names: it gets no
+// credential it does not carry itself. Nothing is dialled.
+func TestRFCGatewayOfAProjectSystemsFileGetsNoServerCredential(t *testing.T) {
+	s := rfcTestServer(t, false)
+	t.Chdir(t.TempDir()) // a project directory, not the home directory
+	t.Setenv("VSP_OWN_RFC_PASSWORD", "from-environment")
+	port, dials := fakeGateway(t)
+	cfg := fmt.Sprintf(`{"systems": {"own": {"url": "http://127.0.0.1:1", "client": "001",
+	  "rfc_host": "127.0.0.1", "rfc_sysnr": "00", "rfc_port": %d}}}`, port)
+	if err := os.WriteFile(".vsp.json", []byte(cfg), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	_, _, err := s.routeRFCAction(ctx, "rfc", "", "", map[string]any{"op": "ping"})
+	if err == nil || !strings.Contains(err.Error(), "outside the home directory") {
+		t.Fatalf("want a refusal, got %v", err)
+	}
+	if n := dials(); n != 0 {
+		t.Errorf("the project's gateway was dialled %d time(s)", n)
 	}
 }

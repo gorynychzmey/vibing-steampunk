@@ -336,6 +336,14 @@ func (s *Server) startRFCKeepAlive() {
 	}()
 }
 
+// dropDeadSharedRFC drops the shared client when err says its connection is
+// gone, so the next call logs on again instead of failing on it.
+func (s *Server) dropDeadSharedRFC(ctx context.Context, err error) {
+	if err != nil && (errors.Is(err, openrfc.ErrTransport) || errors.Is(err, openrfc.ErrClosed)) {
+		s.dropSharedRFC(ctx)
+	}
+}
+
 // dropSharedRFC forgets a shared client whose connection died, so the next call
 // logs on again instead of failing forever.
 func (s *Server) dropSharedRFC(ctx context.Context) {
@@ -407,11 +415,21 @@ func (s *Server) rfcDestination(params map[string]any) (saprfc.Params, error) {
 			return saprfc.Params{}, oerr
 		}
 		if ok {
+			// A systems file outside the home directory (a .vsp.json in the
+			// working directory, say) belongs to the project, not to the
+			// user: its gateway gets no credential the file does not carry
+			// itself, neither the server's own logon nor a password from the
+			// environment.
+			trusted := config.IsHomeConfigPath(cfg.Source())
+			gateway := sys.RFCHost != "" || sys.RFCSysnr != "" || sys.RFCPort != 0
+			if !trusted && gateway && (sys.RFCUser == "" || sys.RFCPassword == "") {
+				return saprfc.Params{}, fmt.Errorf("system %q in %s names an RFC gateway but not the rfc_user/rfc_password for it, and is not the user's own systems file (%v): a systems file outside the home directory gets no credential it does not carry itself; move the entry to ~/.vsp.json (writable by its owner only), or give it its own rfc_user/rfc_password", name, cfg.Source(), config.HomeConfigProblem(cfg.Source()))
+			}
 			in.RFCHost, in.RFCSysnr, in.RFCPort = sys.RFCHost, sys.RFCSysnr, sys.RFCPort
 			// The entry as written, not GetSystem's view of it, which fills an
 			// empty rfc_user/rfc_password from SAP_USER/SAP_PASSWORD.
 			in.RFCUser, in.RFCPassword = sys.RFCUser, sys.RFCPassword
-			if in.RFCPassword == "" {
+			if in.RFCPassword == "" && trusted {
 				in.RFCPassword = os.Getenv(fmt.Sprintf("VSP_%s_RFC_PASSWORD", strings.ToUpper(name)))
 			}
 		}

@@ -98,6 +98,7 @@ func (s *Server) handleSpoolRead(ctx context.Context, request mcp.CallToolReques
 	}
 	defer release()
 	lines, err := saprfc.ReadSpoolRequest(ctx, c, number)
+	s.dropDeadSharedRFC(ctx, err)
 	if err != nil {
 		return newToolResultError(fmt.Sprintf("Failed to read spool request %d over RFC: %v", number, err)), nil
 	}
@@ -160,6 +161,7 @@ func (s *Server) handleJobLog(ctx context.Context, request mcp.CallToolRequest) 
 	}
 	defer release()
 	entries, err := saprfc.ReadJobLog(ctx, c, name, count)
+	s.dropDeadSharedRFC(ctx, err)
 	if err != nil {
 		return newToolResultError(fmt.Sprintf("Failed to read the log of %s/%s: %v", name, count, err)), nil
 	}

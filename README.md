@@ -1835,8 +1835,11 @@ started with `-s`/`SAP_SYSTEM`, every CLI subcommand, the RFC tunnel and the raw
 request that is not GET, HEAD or OPTIONS (`vsp adt request`, `vsp rfc adt`)
 names a path, not an object, so it is refused on a system with any of these
 restrictions. A key vsp does not know in a system entry is an error, not
-ignored: a misspelt restriction would otherwise not hold. Extension settings
-go under `"extensions"`.
+ignored: a misspelt restriction would otherwise not hold, and a systems file
+that cannot be loaded stops vsp rather than being skipped. Extension settings
+go under `"extensions"`. An RFC gateway named by a `.vsp.json` outside the
+home directory is used only with the `rfc_user`/`rfc_password` of the same
+entry, never with the server's logon or a password from the environment.
 
 **Config Locations** (searched in order):
 1. `.vsp.json` (current directory)
