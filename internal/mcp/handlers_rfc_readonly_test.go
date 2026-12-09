@@ -89,7 +89,7 @@ func rfcTestServer(t *testing.T, readOnly bool) *Server {
 func rfcParams(t *testing.T, port int, extra map[string]any) map[string]any {
 	t.Helper()
 	cfg := fmt.Sprintf(`{"systems": {"own": {"url": "http://127.0.0.1:1", "client": "001",
-	  "rfc_host": "127.0.0.1", "rfc_sysnr": "00", "rfc_port": %d}}}`, port)
+	  "rfc_host": "127.0.0.1", "rfc_sysnr": "00", "rfc_port": %d, "rfc_allow_plaintext": true}}}`, port)
 	if err := os.WriteFile(".vsp.json", []byte(cfg), 0o600); err != nil {
 		t.Fatal(err)
 	}

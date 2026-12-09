@@ -975,6 +975,25 @@ else its own credentials. `SAP_USER`/`SAP_PASSWORD` are used only by a server wi
 credentials of its own (cookie or SSO logon), and only when `SAP_URL` and
 `SAP_CLIENT` name its system.
 
+**Classic RFC is unencrypted, so it is off until a system allows it.** The
+SDK-free client speaks plain TCP and cannot do SNC; the logon carries the user name
+in clear and the password only reversibly encoded, so anyone on the network path can
+read both. Every classic RFC connection is therefore refused, before anything is
+dialled, unless the system's `.vsp.json` entry says `"rfc_allow_plaintext": true`
+(a server configured without an entry takes `SAP_RFC_ALLOW_PLAINTEXT=true` from its
+real environment; a `./.env` cannot set it). Allow it only where the path to the
+gateway is isolated and access-controlled, and treat that RFC password as exposed.
+An allowed channel is named as unencrypted on stderr when the MCP server starts and on
+the first logon. Without the acknowledgement the debugger and Lua scripts use their
+HTTPS route instead, and no RFC logon is attempted. For SNC, the Windows build can
+carry ADT over SAP's own `sapnwrfc.dll` (upstream's `snc` system block); that path is
+not part of this client.
+
+```json
+{"systems": {"dev": {"url": "https://dev.example.local:44300", "client": "001",
+  "rfc_host": "gw.dev.example.local", "rfc_sysnr": "00", "rfc_allow_plaintext": true}}}
+```
+
 In MCP it is one more action on the single `SAP` tool — the tool space stays as small
 as it was:
 

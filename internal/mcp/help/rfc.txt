@@ -35,5 +35,9 @@ The gateway is this server's own: rfc_host / rfc_sysnr / rfc_port of its
 only repeat that destination; one that differs is refused, so the configured
 credentials never go elsewhere. params user picks another logon user.
 
+Classic RFC is unencrypted (plain TCP, no SNC; the password is only
+reversibly encoded). It is refused before connecting unless the system's
+.vsp.json entry sets "rfc_allow_plaintext": true.
+
 Under --read-only, "call" is refused. Under --block-free-sql, read_table with
 a "where" is refused.

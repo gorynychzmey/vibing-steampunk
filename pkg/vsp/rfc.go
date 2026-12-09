@@ -533,10 +533,12 @@ func rfcDestinationFor(cmd *cobra.Command) (saprfc.Params, error) {
 			if sys, serr := cfg.GetSystem(params.Name); serr == nil {
 				in.RFCHost, in.RFCSysnr, in.RFCPort = sys.RFCHost, sys.RFCSysnr, sys.RFCPort
 				in.RFCUser, in.RFCPassword = sys.RFCUser, sys.RFCPassword
+				in.AllowPlaintext = sys.RFCAllowPlaintext
 			}
 		}
 	} else {
 		in.RFCUser, in.RFCPassword = os.Getenv("SAP_USER"), os.Getenv("SAP_PASSWORD")
+		in.AllowPlaintext = rfcAllowPlaintextFromEnv()
 	}
 	in.HostFlag, _ = cmd.Flags().GetString("rfc-host")
 	in.SysnrFlag, _ = cmd.Flags().GetString("sysnr")

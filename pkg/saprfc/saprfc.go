@@ -7,10 +7,14 @@ package saprfc
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"io"
 	"net/url"
+	"os"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/oisee/open-rfc-go/rfc"
@@ -33,6 +37,12 @@ type Params struct {
 	// and after logon refuses a system whose RFC_SYSTEM_INFO names another
 	// SID. Nil: no check and no extra call.
 	Expect *adt.IdentityPin
+
+	// AllowPlaintext is the system's acknowledgement that classic RFC to it
+	// travels unencrypted (rfc_allow_plaintext). Without it Open refuses
+	// before dialling: open-rfc-go speaks plain TCP and has no SNC, and the
+	// logon password crosses the wire only reversibly encoded.
+	AllowPlaintext bool
 }
 
 // Secret is a string that will not print itself. A logon password reaches a log
@@ -83,6 +93,9 @@ type Input struct {
 	// TransportCmd says the system's ADT requests go through a transport
 	// command: its URL may be a placeholder, so no RFC host is taken from it.
 	TransportCmd bool
+
+	// AllowPlaintext is carried into Params.AllowPlaintext.
+	AllowPlaintext bool
 }
 
 // Resolve turns an Input into RFC destination parameters.
@@ -139,6 +152,8 @@ func Resolve(in Input) (Params, error) {
 		Password: Secret(password),
 		Language: lang[:1],
 		Expect:   in.Expect,
+
+		AllowPlaintext: in.AllowPlaintext,
 	}, nil
 }
 
@@ -159,6 +174,12 @@ func OpenWithTimeout(ctx context.Context, p Params, timeout time.Duration) (*rfc
 			return nil, fmt.Errorf("RFC logon: %w", err)
 		}
 	}
+	// The transport, before dialling: nothing, not even the logon frame,
+	// goes over an unencrypted channel the system has not acknowledged.
+	if !p.AllowPlaintext {
+		return nil, plaintextRefusal(p)
+	}
+	warnPlaintext(p)
 	c, err := dialRFC(ctx, p, timeout)
 	if err != nil || p.Expect == nil {
 		return c, err
@@ -177,6 +198,35 @@ func OpenWithTimeout(ctx context.Context, p Params, timeout time.Duration) (*rfc
 		return nil, fmt.Errorf("RFC %s:%d: %w", p.Host, p.Port, err)
 	}
 	return c, nil
+}
+
+// ErrPlaintextNotAllowed is what Open returns for a system that has not
+// acknowledged an unencrypted RFC channel.
+var ErrPlaintextNotAllowed = errors.New("classic RFC is unencrypted and this system does not allow it")
+
+func plaintextRefusal(p Params) error {
+	return fmt.Errorf("RFC to %s:%d refused before connecting: %w. The classic RFC client speaks plain TCP without SNC, so the user name and the reversibly encoded password can be read by anyone on the network path. "+
+		`To accept that for this system (ideally only on an isolated, access-controlled network path), set "rfc_allow_plaintext": true on its entry in .vsp.json, or SAP_RFC_ALLOW_PLAINTEXT=true in the environment of a server configured without one; treat the password as exposed`,
+		p.Host, p.Port, ErrPlaintextNotAllowed)
+}
+
+// PlaintextWarnings is where the one-per-destination warning about an
+// acknowledged unencrypted channel goes; stderr, never stdout, which is the
+// MCP stdio channel.
+var PlaintextWarnings io.Writer = os.Stderr
+
+var plaintextWarned sync.Map
+
+// warnPlaintext says once per process and destination that the channel is
+// unencrypted, so the acknowledgement stays visible.
+func warnPlaintext(p Params) {
+	key := fmt.Sprintf("%s:%d/%s", p.Host, p.Port, p.User)
+	if _, seen := plaintextWarned.LoadOrStore(key, true); seen {
+		return
+	}
+	if PlaintextWarnings != nil {
+		fmt.Fprintf(PlaintextWarnings, "[WARNING] RFC to %s:%d as %s is UNENCRYPTED (plain TCP, no SNC; the password is only reversibly encoded); allowed by rfc_allow_plaintext\n", p.Host, p.Port, p.User)
+	}
 }
 
 // The steps of a pinned logon, as variables so a test can stand in for a
