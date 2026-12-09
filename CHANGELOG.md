@@ -4,6 +4,17 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+### Breaking changes
+
+- **update:** `vsp update` verifies an Ed25519 signature over `checksums.txt` (`checksums.txt.sig`) against a public key compiled into the binary (`-X main.UpdatePublicKeys`). A build without a key refuses to install; `--insecure-unsigned` restores the checksum-only behaviour. Releases must now publish `checksums.txt.sig`.
+- **update:** pre-releases and tags with a suffix install only with `--prerelease`; drafts never. A symlinked executable needs `--follow-symlink`.
+
+### Security
+
+- **update:** release metadata and assets only over https from GitHub's hosts; redirects off those hosts, to another port or to http are refused, and the token is never sent on a redirect. Asset URLs must be the repository's own release downloads. Size limits and timeouts on every download; the binary replaces the old one in one atomic rename on Unix.
+- **update:** an embedding program can set its own release repository, signing key, asset naming and program name (`vsp.ReleaseRepo`, `vsp.UpdatePublicKeys`, `vsp.UpdateAssetName`, `vsp.UpdateProgramName`); versions with more than three numeric components compare correctly.
+
 ## [2.56.0] - 2026-09-05
 ### Bug Fixes
 

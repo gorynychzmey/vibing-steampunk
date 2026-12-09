@@ -118,6 +118,10 @@ cmd_build() {
 	date=$(TZ=UTC git log -1 --format=%cd --date=format-local:%Y-%m-%dT%H:%M:%SZ "$sha")
 	local repo=${RELEASE_REPO-${GITHUB_REPOSITORY:-}}
 	local ldflags="-s -w -X main.Version=$tag -X main.Commit=$sha -X main.BuildDate=$date -X main.ReleaseRepo=$repo"
+	# The public half of the release signing key, base64, several separated
+	# by commas. `vsp update` refuses to install a release whose checksums.txt
+	# is not signed with one of them, so a build without it cannot self-update.
+	[ -z "${UPDATE_PUBLIC_KEYS:-}" ] || ldflags="$ldflags -X main.UpdatePublicKeys=$UPDATE_PUBLIC_KEYS"
 
 	rm -rf "$dist" # nothing from an earlier build can survive into this one
 	mkdir -p "$dist"

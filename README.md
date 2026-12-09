@@ -33,8 +33,8 @@ S/4, AMDP needs HANA, and some ADT resources present on S/4 are absent on ERP.
 >   selection texts and text symbols written as a plan with a diff, activated so they stay,
 >   and a hint after every program create that names the fields still without one; the
 >   [description set without touching the source](#the-description-and-the-binary-itself).
-> - **`vsp update`** — the release for this platform, verified against `checksums.txt`,
->   renamed into place of the running binary, from the repository the binary was built
+> - **`vsp update`** — the release for this platform, its signed `checksums.txt` checked
+>   against the key built into the binary, renamed into place of the running binary, from the repository the binary was built
 >   for (`--repo owner/name` to point elsewhere).
 > - **[A response cache](#response-cache)** that turns a 4-second `slim` into 10 ms, on
 >   Go-native SQLite when it should outlive the process.
@@ -749,14 +749,12 @@ program and the AMC application); without abapGit the rest of ZADT_VSP still
 runs.
 
 `vsp update` fetches the latest release for this platform, compares it with
-the running version, verifies the download against the release's
-`checksums.txt`, and puts it in place of the running binary — the old one is
-renamed aside first, which is what Windows allows for a running executable.
-The release comes from the repository the binary was built for: these
+the running version, checks the release's signature, verifies the download
+against the release's `checksums.txt`, and puts it in place of the running
+binary. The release comes from the repository the binary was built for: these
 releases are `github.com/oisee/vibing-steampunk`, and a fork's own releases
 update from that fork; a local `make build` carries no stamp and uses the
-default. `--repo owner/name` points at a different repository
-for one run.
+default. `--repo owner/name` points at a different repository for one run.
 
 ```bash
 vsp update --check                                   # vsp 2.56.0, latest in oisee/vibing-steampunk is 2.57.0 (vsp-linux-amd64): update available
@@ -764,6 +762,47 @@ vsp update                                           # download, verify, replace
 vsp update --version v2.55.0 --force                 # a particular release, newer or not
 vsp update --repo myorg/vibing-steampunk --check     # a different fork's releases
 ```
+
+What `vsp update` trusts:
+
+- **A signature, not just a checksum.** `checksums.txt` must come with
+  `checksums.txt.sig`, a detached Ed25519 signature made with a key whose
+  public half is compiled into the binary (`-X main.UpdatePublicKeys=...`,
+  base64, several comma-separated for a rotation). A checksum published next
+  to the binary proves only that the download is the file the release names;
+  whoever can publish the release can publish both. A build without a key
+  refuses to install; `--insecure-unsigned` installs on the checksums alone and
+  says so.
+- **Only GitHub, only https.** Metadata comes from `api.github.com`, assets
+  from `github.com/<repo>/releases/download/...` and GitHub's release-asset
+  hosts. A redirect to any other host or port, or to plain http, is refused;
+  `GITHUB_TOKEN`/`GH_TOKEN` goes to the API only and never on a redirect.
+- **Drafts never, pre-releases on request.** A release flagged as a
+  pre-release, or a tag with a suffix (`v2.60.0-rc1`), installs only with
+  `--prerelease`; the suffix is part of the version comparison.
+- **Bounded downloads.** Size limits and timeouts on every request; the
+  declared asset size must match.
+- **One rename.** On Unix the verified binary replaces the old one in a single
+  atomic rename; on Windows the running executable is moved aside to
+  `<path>.old` first. A symlinked executable is refused unless
+  `--follow-symlink` says to replace the file it points at.
+
+Signing a release, with the private key kept off the build system (OpenSSL 3):
+
+```bash
+openssl genpkey -algorithm ed25519 -out release-signing.pem      # once; keep it offline
+openssl pkey -in release-signing.pem -pubout -outform DER | tail -c 32 | base64
+                                                                 # -> UPDATE_PUBLIC_KEYS for the build
+openssl pkeyutl -sign -inkey release-signing.pem -rawin \
+    -in checksums.txt -out checksums.txt.sig                    # per release; upload beside checksums.txt
+```
+
+`.github/ci/release.sh build` and `make` pass `UPDATE_PUBLIC_KEYS` from the
+environment into the binary. A program that embeds `pkg/vsp` sets
+`vsp.ReleaseRepo`, `vsp.UpdatePublicKeys`, `vsp.UpdateAssetName` (its asset
+naming, which may include the tag) and `vsp.UpdateProgramName` before
+`vsp.Run`, so that its `update` fetches its own signed releases rather than a
+plain vsp.
 
 ### Cluster tables, decoded — BALDAT, INDX, STXL over plain ADT
 
