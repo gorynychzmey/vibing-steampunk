@@ -1,0 +1,68 @@
+package mcp
+
+import (
+	"context"
+	"strings"
+	"testing"
+	"time"
+)
+
+// The RFC logon account and its secret are one credential, configured with the
+// server. A call cannot name another account (nor a password or client for
+// one): the configured secret would be presented under a name of the caller's
+// choosing. The refusal comes before anything reaches the gateway.
+func TestRFCLogonAccountParamsAreRefusedBeforeTheGateway(t *testing.T) {
+	s := rfcTestServer(t, false)
+	for name, extra := range map[string]map[string]any{
+		"user":          {"op": "ping", "user": "SOMEONE"},
+		"user, info":    {"op": "info", "user": "SOMEONE"},
+		"password":      {"op": "ping", "password": "x"},
+		"client":        {"op": "ping", "client": "000"},
+		"user+password": {"op": "ping", "user": "SOMEONE", "password": "y"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			port, dials := fakeGateway(t)
+			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+			defer cancel()
+			_, handled, err := s.routeRFCAction(ctx, "rfc", "", "", rfcParams(t, port, extra))
+			if !handled {
+				t.Fatal("rfc action not handled")
+			}
+			if err == nil || !strings.Contains(err.Error(), "not accepted") {
+				t.Fatalf("want a refusal of the logon parameter, got %v", err)
+			}
+			if n := dials(); n != 0 {
+				t.Errorf("the gateway was dialled %d time(s)", n)
+			}
+		})
+	}
+}
+
+// Calls that name the server's own gateway again (host, sysnr, port) share
+// the server's one connection; they do not each log on. And a failed logon is
+// not retried on every call: repeated calls inside the cool-down get the same
+// error without another logon attempt, so a burst of calls cannot become a
+// burst of failed logons against the account.
+func TestRFCCallsDoNotLogOnPerCall(t *testing.T) {
+	s := rfcTestServer(t, false)
+	port, dials := fakeGateway(t) // accepts and closes: every logon fails
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	for _, extra := range []map[string]any{
+		{"op": "ping"},
+		{"op": "ping", "host": "127.0.0.1"},
+		{"op": "ping", "sysnr": "00"},
+		{"op": "ping", "port": float64(port)},
+		{"op": "info"},
+		{"op": "ping", "host": "127.0.0.1", "sysnr": "00"},
+		{"op": "ping"},
+	} {
+		_, handled, err := s.routeRFCAction(ctx, "rfc", "", "", rfcParams(t, port, extra))
+		if !handled || err == nil {
+			t.Fatalf("%v: want a failed logon, got handled=%v err=%v", extra, handled, err)
+		}
+	}
+	if n := dials(); n != 1 {
+		t.Errorf("the calls dialled the gateway %d time(s), want one", n)
+	}
+}

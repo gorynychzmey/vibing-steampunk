@@ -4,6 +4,12 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+### Breaking changes
+
+- **rfc:** The RFC logon account can no longer be chosen per call. The MCP `rfc` action refuses `params.user`, `params.password` and `params.client`, and `vsp rfc --rfc-user` is refused: either would send the configured password under a name of the caller's choosing. Configure a system (`rfc_user`/`rfc_password`) for another account.
+- **rfc:** MCP RFC calls that repeat the server's own host, sysnr or port share the server's one connection instead of logging on per call, and a failed logon is not retried for 30 seconds.
+
 ## [2.56.0] - 2026-09-05
 ### Bug Fixes
 

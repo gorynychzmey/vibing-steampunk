@@ -2057,7 +2057,7 @@ A pin turns a connection that lands in the wrong place into a clear refusal:
 - **After a re-authentication** (SSO refresh, reloaded cookie file), the new
   session is checked again before the work that triggered it is retried.
 - **Classic RFC and the ZADT_VSP WebSocket** follow the same pin. An RFC user
-  that contradicts it (`rfc_user`, `--rfc-user` or a per-call `user`) never
+  that contradicts it (`rfc_user`, or the system's own user) never
   dials the gateway. After RFC logon, `RFC_SYSTEM_INFO` must report the pinned
   SID before any other call. A WebSocket opens only once the pin is confirmed,
   and with the session that was verified. Under a pin, a 401 on the WebSocket

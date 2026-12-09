@@ -22,8 +22,9 @@ Override per system in `.vsp.json` with `rfc_host`, `rfc_sysnr`, `rfc_port`, or 
 command with `--rfc-host`, `--sysnr`, `--port`.
 
 **Credentials.** `rfc_user`/`rfc_password` (or `VSP_<SYSTEM>_RFC_PASSWORD`), else
-`SAP_USER`/`SAP_PASSWORD`, else the system's ADT user and password. Use `--rfc-user`
-to override for one call.
+`SAP_USER`/`SAP_PASSWORD`, else the system's ADT user and password. The account
+cannot be chosen per command: `--rfc-user` is refused, because it would send the
+configured password under another name. Configure a system for another account.
 
 ```bash
 vsp rfc info

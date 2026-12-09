@@ -55,6 +55,10 @@ type Server struct {
 	rfcMu       sync.Mutex
 	rfcShared   *openrfc.Client
 	rfcLastUsed time.Time
+	// rfcLogonFailed remembers the last failed logon per destination, so
+	// calls inside rfcLogonCooldown get the same error instead of another
+	// logon attempt against the account.
+	rfcLogonFailed map[string]rfcLogonFailure
 
 	// The one debug session this server holds across tool calls (see
 	// handlers_debug_session.go); nil until the first debugger call.

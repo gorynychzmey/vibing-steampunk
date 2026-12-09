@@ -92,11 +92,11 @@ func (s *Server) handleSpoolRead(ctx context.Context, request mcp.CallToolReques
 			return newToolResultError(fmt.Sprintf("Failed to read spool request %d: %v", number, err)), nil
 		}
 	}
-	c, err := s.dialRFC(ctx, args)
+	c, release, err := s.rfcClientFor(ctx, rfcCallParams(args))
 	if err != nil {
 		return newToolResultError(fmt.Sprintf("Failed to read spool request %d over RFC: %v", number, err)), nil
 	}
-	defer c.Close(ctx)
+	defer release()
 	lines, err := saprfc.ReadSpoolRequest(ctx, c, number)
 	if err != nil {
 		return newToolResultError(fmt.Sprintf("Failed to read spool request %d over RFC: %v", number, err)), nil
@@ -154,14 +154,27 @@ func (s *Server) handleJobLog(ctx context.Context, request mcp.CallToolRequest) 
 	if name == "" || count == "" {
 		return newToolResultError("job_log needs job (the name) and count (the job count from job_list)"), nil
 	}
-	c, err := s.dialRFC(ctx, args)
+	c, release, err := s.rfcClientFor(ctx, rfcCallParams(args))
 	if err != nil {
 		return newToolResultError(fmt.Sprintf("Failed to read the log of %s/%s: %v", name, count, err)), nil
 	}
-	defer c.Close(ctx)
+	defer release()
 	entries, err := saprfc.ReadJobLog(ctx, c, name, count)
 	if err != nil {
 		return newToolResultError(fmt.Sprintf("Failed to read the log of %s/%s: %v", name, count, err)), nil
 	}
 	return newToolResultJSON(jobLogResult{Job: name, Count: count, Entries: entries, Notes: []string{noteJobLogViaRFC}}), nil
+}
+
+// rfcCallParams keeps only the destination parameters of a tool's arguments
+// (host, sysnr, port) for rfcClientFor; the rest belong to the tool, whose
+// own "user" or "client" (a filter, say) must not read as a logon account.
+func rfcCallParams(args map[string]any) map[string]any {
+	out := map[string]any{}
+	for _, k := range []string{"host", "sysnr", "port"} {
+		if v, ok := args[k]; ok {
+			out[k] = v
+		}
+	}
+	return out
 }

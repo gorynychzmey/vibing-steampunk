@@ -25,7 +25,7 @@ uses for ADT. The gateway host defaults to the system URL's host and the port to
 with rfc_host / rfc_sysnr / rfc_port in .vsp.json.
 
 RFC logon uses rfc_user/rfc_password (which fall back to SAP_USER/SAP_PASSWORD),
-otherwise the system's own user/password.`,
+otherwise the system's own user/password. The account cannot be chosen per command.`,
 }
 
 var rfcInfoCmd = &cobra.Command{
@@ -541,7 +541,11 @@ func rfcDestinationFor(cmd *cobra.Command) (saprfc.Params, error) {
 	in.HostFlag, _ = cmd.Flags().GetString("rfc-host")
 	in.SysnrFlag, _ = cmd.Flags().GetString("sysnr")
 	in.PortFlag, _ = cmd.Flags().GetInt("port")
-	in.UserFlag, _ = cmd.Flags().GetString("rfc-user")
+	// The logon account and its secret are one credential: a user named on
+	// the command line would be sent with the configured password.
+	if u, _ := cmd.Flags().GetString("rfc-user"); strings.TrimSpace(u) != "" {
+		return saprfc.Params{}, fmt.Errorf("--rfc-user is not accepted: the RFC logon account is the system's rfc_user/rfc_password in .vsp.json (or its own user/password); configure a system for another account")
+	}
 	// The identity pin travels with the destination: Open refuses an RFC
 	// user or client that contradicts it before dialling, and a gateway of
 	// another system after logon.
@@ -587,7 +591,9 @@ func init() {
 	rfcCmd.PersistentFlags().String("rfc-host", "", "RFC gateway host (default: host from the system URL)")
 	rfcCmd.PersistentFlags().String("sysnr", "", "SAP system number, 00..99 (default: derived from the URL port)")
 	rfcCmd.PersistentFlags().Int("port", 0, "RFC gateway port (default: 3300 + system number)")
-	rfcCmd.PersistentFlags().String("rfc-user", "", "RFC logon user (default: rfc_user / SAP_USER / the system's user)")
+	// Kept so a script that still passes it gets the reason, not "unknown flag".
+	rfcCmd.PersistentFlags().String("rfc-user", "", "Refused: the RFC logon account comes from the system's rfc_user/rfc_password")
+	_ = rfcCmd.PersistentFlags().MarkHidden("rfc-user")
 
 	rfcADTCmd.Flags().StringArrayP("header", "H", nil, "Request header NAME=VALUE (repeatable)")
 	rfcADTCmd.Flags().String("body", "", "Read the request body from a file")
