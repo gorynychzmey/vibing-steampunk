@@ -12,6 +12,7 @@ import (
 //nolint:bodyclose // Transport.Request owns and closes every synthetic response body.
 func TestDeployFromFileStopsOnInconclusiveExistenceCheck(t *testing.T) {
 	filePath := filepath.Join(t.TempDir(), "zsynthetic.prog.abap")
+	t.Chdir(filepath.Dir(filePath))
 	if err := os.WriteFile(filePath, []byte("REPORT zsynthetic."), 0o600); err != nil {
 		t.Fatalf("WriteFile() error = %v", err)
 	}

@@ -70,6 +70,7 @@ func TestDeployChecksSyntaxBeforeLocking(t *testing.T) {
 	defer srv.Close()
 
 	dir := t.TempDir()
+	t.Chdir(dir)
 	file := filepath.Join(dir, "zdeploy_order.prog.abap")
 	if err := os.WriteFile(file, []byte("REPORT zdeploy_order.\nWRITE 'hello'.\n"), 0o600); err != nil {
 		t.Fatal(err)

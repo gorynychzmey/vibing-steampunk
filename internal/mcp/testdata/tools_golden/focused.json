@@ -958,8 +958,12 @@
             "type": "string"
           },
           "output_dir": {
-            "description": "Output directory path (must exist)",
+            "description": "Output directory inside the server's working directory (no .., no hidden directories; created if missing)",
             "type": "string"
+          },
+          "overwrite": {
+            "description": "Replace an existing file (default false: an existing file is refused)",
+            "type": "boolean"
           },
           "parent": {
             "description": "Function group name (required for FUNC type)",
@@ -2303,7 +2307,7 @@
             "type": "string"
           },
           "file_path": {
-            "description": "Absolute path to ABAP source file. Supported extensions: .prog.abap, .incl.abap, .clas.abap, .clas.testclasses.abap, .clas.locals_def.abap, .clas.locals_imp.abap, .intf.abap, .fugr.abap, .func.abap, .ddls.asddls, .bdef.asbdef, .srvd.srvdsrv",
+            "description": "Path to the ABAP source file, inside the server's working directory (relative, or absolute under it). Supported extensions: .prog.abap, .incl.abap, .clas.abap, .clas.testclasses.abap, .clas.locals_def.abap, .clas.locals_imp.abap, .intf.abap, .fugr.abap, .func.abap, .ddls.asddls, .bdef.asbdef, .srvd.srvdsrv",
             "type": "string"
           },
           "package_name": {

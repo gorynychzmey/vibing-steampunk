@@ -809,6 +809,7 @@ func TestEditSourceWithOptions_StrandedLockAdviceWhenUnlockAlsoFails(t *testing.
 
 func TestCreateFromFile_ReleasesLockAfterFailedSourceWrite(t *testing.T) {
 	dir := t.TempDir()
+	t.Chdir(dir)
 	file := filepath.Join(dir, "zdemo_createfail.prog.abap")
 	if err := os.WriteFile(file, []byte("REPORT zdemo_createfail.\n"), 0o600); err != nil {
 		t.Fatal(err)
@@ -865,6 +866,7 @@ func TestCreateFromFile_ReleasesLockAfterFailedSourceWrite(t *testing.T) {
 
 func TestUpdateFromFileWithOptions_ReleasesLockAfterFailedSourceWrite(t *testing.T) {
 	dir := t.TempDir()
+	t.Chdir(dir)
 	file := filepath.Join(dir, "zdemo_updatefail.prog.abap")
 	if err := os.WriteFile(file, []byte("REPORT zdemo_updatefail.\n"), 0o600); err != nil {
 		t.Fatal(err)

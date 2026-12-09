@@ -50,6 +50,7 @@ func TestDeployReportsAnActivationThatWasRefused(t *testing.T) {
 	defer srv.Close()
 
 	dir := t.TempDir()
+	t.Chdir(dir)
 	file := filepath.Join(dir, "zdeploy_refused.prog.abap")
 	if err := os.WriteFile(file, []byte("REPORT zdeploy_refused.\nWRITE 'hello'.\n"), 0o600); err != nil {
 		t.Fatal(err)

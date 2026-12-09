@@ -6,9 +6,9 @@ SAP Best Practices & Workflows
    → Handles lock → save → unlock → activate automatically
 
 === FILE-BASED WORKFLOW (for complex edits) ===
-1. Export to local file:         SAP(action="system", params={"type": "save_to_file", "object_type": "CLAS", "object_name": "ZCL_TEST", "output_dir": "/tmp"})
+1. Export to local file:         SAP(action="system", params={"type": "save_to_file", "object_type": "CLAS", "object_name": "ZCL_TEST", "output_dir": "src", "overwrite": true})
 2. Edit locally (your editor)
-3. Deploy back:                  SAP(action="system", params={"type": "deploy_from_file", "file_path": "/tmp/zcl_test.clas.abap", "package_name": "$TMP"})
+3. Deploy back:                  SAP(action="system", params={"type": "deploy_from_file", "file_path": "src/zcl_test.clas.abap", "package_name": "$TMP"})
    → Best for large classes — edit locally, deploy per-file
 
 === PACKAGE ANALYSIS ===

@@ -110,6 +110,7 @@ func (s *deployUnlockServer) start(t *testing.T) *Client {
 
 func TestDeployUnlockAfterExpiryIsStillSent(t *testing.T) {
 	file := filepath.Join(t.TempDir(), "zdeploy_expiry.prog.abap")
+	t.Chdir(filepath.Dir(file))
 	if err := os.WriteFile(file, []byte("REPORT zdeploy_expiry.\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}

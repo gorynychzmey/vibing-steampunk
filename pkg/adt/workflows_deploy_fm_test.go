@@ -20,6 +20,7 @@ import (
 
 func TestAFunctionModuleFilenameCarriesItsGroup(t *testing.T) {
 	dir := t.TempDir()
+	t.Chdir(dir)
 	path := filepath.Join(dir, "zdemo_fg.fugr.z_demo_call.func.abap")
 	if err := os.WriteFile(path, []byte("FUNCTION z_demo_call.\nENDFUNCTION.\n"), 0o600); err != nil {
 		t.Fatalf("writing the fixture: %v", err)

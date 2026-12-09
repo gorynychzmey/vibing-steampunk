@@ -4,6 +4,11 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+### Breaking Changes
+
+- **fileio:** `deploy_from_file` / `DeployFromFile` / `ImportFromFile` and `save_to_file` / `SaveToFile` / `ExportToFile` now confine paths to the server's working directory: no `..` segments, no hidden components (`.git`, `.env`, ...), no symbolic link leading out, ABAP source suffixes only (`.abap`, `.asddls`, `.asbdef`, `.srvdsrv`), and no binary content. An absolute path is accepted only when it lies inside the working directory. Directories are created inside it only. `save_to_file` no longer replaces an existing file unless `overwrite: true` is passed, and never writes through a symbolic link. `vsp deploy <file>` confines the file to its own directory (a symlink there leading elsewhere is refused). Library callers: `DeployFromFileOptions.BaseDir`, `SaveToFileOptions{BaseDir, Overwrite}`. `save_to_file` stays available on a read-only system: it writes a local source file, not to SAP.
+
 ## [2.56.0] - 2026-09-05
 ### Bug Fixes
 

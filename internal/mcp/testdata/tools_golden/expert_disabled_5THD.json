@@ -1069,7 +1069,7 @@
         "idempotentHint": false,
         "openWorldHint": true
       },
-      "description": "✅ RECOMMENDED - Smart deploy from file: auto-detects if object exists and creates/updates accordingly. Solves token limit problem for large generated files (ML models, 3948+ lines). Example: DeployFromFile(file_path=\"/path/to/zcl_ml_iris.clas.abap\", package_name=\"$ZAML_IRIS\") deploys any size file. Workflow: Parse → Check existence → Create or Update → Lock → SyntaxCheck → Write → Unlock → Activate. Supports .clas.abap (and its .clas.testclasses/.locals_def/.locals_imp/.macros.abap includes), .prog.abap, .incl.abap, .intf.abap, .fugr.abap, function modules as {group}.fugr.{module}.abap (abapGit) or {group}.fugr.{module}.func.abap, and the RAP suffixes. A typed file deploys to the object in its file name (# for /), never the one in its content; a file whose main statement names another object is refused. A .prog.abap whose sibling .prog.xml says SUBC I is that include. A plain {name}.abap is typed from its first statement only when that statement names {name}; otherwise it is refused (or read as an include when no REPORT/CLASS/INTERFACE/FUNCTION statement opens it). Use this for all file-based deployments.",
+      "description": "✅ RECOMMENDED - Smart deploy from file: auto-detects if object exists and creates/updates accordingly. Solves token limit problem for large generated files (ML models, 3948+ lines). Example: DeployFromFile(file_path=\"src/zcl_ml_iris.clas.abap\", package_name=\"$ZAML_IRIS\") deploys any size file. Workflow: Parse → Check existence → Create or Update → Lock → SyntaxCheck → Write → Unlock → Activate. Supports .clas.abap (and its .clas.testclasses/.locals_def/.locals_imp/.macros.abap includes), .prog.abap, .incl.abap, .intf.abap, .fugr.abap, function modules as {group}.fugr.{module}.abap (abapGit) or {group}.fugr.{module}.func.abap, and the RAP suffixes. A typed file deploys to the object in its file name (# for /), never the one in its content; a file whose main statement names another object is refused. A .prog.abap whose sibling .prog.xml says SUBC I is that include. A plain {name}.abap is typed from its first statement only when that statement names {name}; otherwise it is refused (or read as an include when no REPORT/CLASS/INTERFACE/FUNCTION statement opens it). Use this for all file-based deployments.",
       "inputSchema": {
         "properties": {
           "expected_source_hash": {
@@ -1077,7 +1077,7 @@
             "type": "string"
           },
           "file_path": {
-            "description": "Absolute path to ABAP source file",
+            "description": "Path to the ABAP source file, inside the server's working directory (relative, or absolute under it; no .., no hidden directories, no symlinks leading out)",
             "type": "string"
           },
           "package_name": {
@@ -1281,8 +1281,12 @@
             "type": "string"
           },
           "output_dir": {
-            "description": "Output directory path (must exist)",
+            "description": "Output directory inside the server's working directory (no .., no hidden directories; created if missing)",
             "type": "string"
+          },
+          "overwrite": {
+            "description": "Replace an existing file (default false: an existing file is refused)",
+            "type": "boolean"
           },
           "parent": {
             "description": "Function group name (required for FUNC type)",
@@ -3152,7 +3156,7 @@
             "type": "string"
           },
           "file_path": {
-            "description": "Absolute path to ABAP source file. Supported extensions: .prog.abap, .incl.abap, .clas.abap, .clas.testclasses.abap, .clas.locals_def.abap, .clas.locals_imp.abap, .intf.abap, .fugr.abap, .func.abap, .ddls.asddls, .bdef.asbdef, .srvd.srvdsrv",
+            "description": "Path to the ABAP source file, inside the server's working directory (relative, or absolute under it). Supported extensions: .prog.abap, .incl.abap, .clas.abap, .clas.testclasses.abap, .clas.locals_def.abap, .clas.locals_imp.abap, .intf.abap, .fugr.abap, .func.abap, .ddls.asddls, .bdef.asbdef, .srvd.srvdsrv",
             "type": "string"
           },
           "package_name": {
@@ -3777,8 +3781,12 @@
             "type": "string"
           },
           "outputPath": {
-            "description": "Output file path or directory. If directory, filename is auto-generated with correct extension. If omitted, saves to current directory.",
+            "description": "Output file path or directory inside the server's working directory (no .., no hidden directories). If directory, filename is auto-generated with correct extension. If omitted, saves to current directory.",
             "type": "string"
+          },
+          "overwrite": {
+            "description": "Replace an existing file (default false: an existing file is refused)",
+            "type": "boolean"
           }
         },
         "required": [
