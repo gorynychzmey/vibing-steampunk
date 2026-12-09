@@ -965,11 +965,13 @@ var vspSystemsExample = func() string {
 				Insecure: true,
 			},
 			"prod": {
-				URL:             "https://prod-sap.example.com:44300",
-				User:            "READONLY",
-				Client:          "100",
-				ReadOnly:        true,
-				AllowedPackages: []string{"Z*", "Y*"},
+				URL:    "https://prod-sap.example.com:44300",
+				User:   "READONLY",
+				Client: "100",
+				Restrictions: config.Restrictions{
+					ReadOnly:        true,
+					AllowedPackages: []string{"Z*", "Y*"},
+				},
 			},
 		},
 	}
