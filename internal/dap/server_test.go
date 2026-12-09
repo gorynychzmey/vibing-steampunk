@@ -14,6 +14,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/oisee/vibing-steampunk/pkg/adt"
 	"github.com/oisee/vibing-steampunk/pkg/saprfc"
 )
 
@@ -958,5 +959,30 @@ func TestCodec(t *testing.T) {
 	}
 	if msg, err := conn.Read(); err != nil || msg == nil {
 		t.Fatalf("the stream should carry on after an oversized frame: %v", err)
+	}
+}
+
+// A system that disallows workflow operations refuses setVariable like a
+// read-only one: the session carries the system's whole restriction set.
+func TestOperationListRefusesSetVariable(t *testing.T) {
+	fake := newFakeADT()
+	opener := func(_ context.Context, _ LaunchArgs) (*Session, error) {
+		return &Session{Debugger: saprfc.NewADTDebugger(fake, "TESTUSER"), Aside: fake.aside(), User: "TESTUSER", System: "FAKE",
+			Safety: &adt.SafetyConfig{DisallowedOps: "W"}}, nil
+	}
+	c, _ := startAdapter(t, opener)
+	c.ok("initialize", map[string]any{})
+	c.ok("attach", map[string]any{})
+	c.ok("setBreakpoints", map[string]any{"source": map[string]any{"path": demoFile(t)}, "breakpoints": []any{map[string]any{"line": 26}}})
+	c.ok("configurationDone", nil)
+	fake.run()
+	c.event("stopped")
+	frames := c.ok("stackTrace", map[string]any{"threadId": 1})["stackFrames"].([]any)
+	scopes := c.ok("scopes", map[string]any{"frameId": frames[0].(map[string]any)["id"]})["scopes"].([]any)
+	g := ref(scopes[0].(map[string]any))
+	c.ok("variables", map[string]any{"variablesReference": g})
+	res := c.request("setVariable", map[string]any{"variablesReference": g, "name": "LV_COUNTER", "value": "900"})
+	if res["success"] != false || fake.counter != "7" {
+		t.Fatalf("setVariable on a system that disallows it: %v (counter %s)", res, fake.counter)
 	}
 }

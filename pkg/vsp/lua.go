@@ -90,6 +90,7 @@ func runLua(cmd *cobra.Command, args []string) error {
 	engine := scripting.NewLuaEngine(client)
 	defer engine.Close()
 	engine.SetReadOnly(cliReadOnly(params))
+	engine.SetSafety(params.Restrictions.Safety())
 
 	// A debug session, opened only if the script asks for one. Debugging needs a
 	// session that survives between calls, which the ordinary ADT client above
