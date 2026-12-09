@@ -45,6 +45,12 @@ func TestCheckRawWrite(t *testing.T) {
 			t.Errorf("a raw transport write without the opt-in was allowed: %s", p)
 		}
 	}
+	// A path that merely contains the letters is not the organizer.
+	for _, p := range []string{"/sap/bc/adt/repository/informationsystem/objectstructure", "/sap/bc/adt/projects/x"} {
+		if err := open.CheckRawWrite("POST", p); err != nil {
+			t.Errorf("%s was taken for a transport path: %v", p, err)
+		}
+	}
 	open.EnableTransports = true
 	if err := open.CheckRawWrite("POST", "/sap/bc/adt/cts/transportrequests"); err != nil {
 		t.Errorf("a raw transport write with the opt-in was refused: %v", err)

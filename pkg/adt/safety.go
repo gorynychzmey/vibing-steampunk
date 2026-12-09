@@ -446,16 +446,28 @@ func (s *SafetyConfig) CheckRawWrite(method, path string) error {
 
 // rawTransportPath says whether a raw request's path may reach the transport
 // organizer. It errs on the side of yes: the path is unescaped until it stops
-// changing, and anything that mentions cts or transport counts.
+// changing, and a segment "cts", a segment mentioning "transport", a dot
+// segment or a backslash counts.
 func rawTransportPath(path string) bool {
 	p := path
 	for i := 0; i < 4; i++ {
 		u, err := url.PathUnescape(p)
-		if err != nil || u == p {
+		if err != nil {
+			return true
+		}
+		if u == p {
 			break
 		}
 		p = u
 	}
-	p = strings.ToLower(p)
-	return strings.Contains(p, "cts") || strings.Contains(p, "transport")
+	p, _, _ = strings.Cut(strings.ToLower(p), "?")
+	if strings.Contains(p, "\\") {
+		return true
+	}
+	for _, seg := range strings.Split(p, "/") {
+		if seg == "cts" || seg == "." || seg == ".." || strings.Contains(seg, "transport") {
+			return true
+		}
+	}
+	return false
 }
