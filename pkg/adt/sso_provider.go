@@ -291,6 +291,8 @@ func (p *SSOProvider) captureViaHelper(ctx context.Context, trigger string, head
 	// Run from the staging directory: started from a Linux working directory,
 	// a Windows process gets a UNC-path warning and an unrelated fallback cwd.
 	cmd.Dir = filepath.Dir(staged)
+	// It needs no password of this process's.
+	cmd.Env = HelperEnv()
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout = &stdout
 	cmd.Stderr = &stderr

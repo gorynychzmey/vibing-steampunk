@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"runtime"
 	"strings"
@@ -24,14 +25,14 @@ func writeCredHelper(t *testing.T, tmpDir, output string) []string {
 		if err := os.WriteFile(script, []byte(content), 0600); err != nil {
 			t.Fatalf("failed to write helper script: %v", err)
 		}
-		return []string{"cmd", "/c", script}
+		return []string{absPath(t, "cmd"), "/c", script}
 	}
 	script := filepath.Join(tmpDir, "cred.sh")
 	content := fmt.Sprintf("#!/bin/sh\nprintf '%%s' '%s'\n", output)
 	if err := os.WriteFile(script, []byte(content), 0755); err != nil {
 		t.Fatalf("failed to write helper script: %v", err)
 	}
-	return []string{"sh", script}
+	return []string{absPath(t, "sh"), script}
 }
 
 // writeFailHelper writes a helper script that exits with a non-zero code.
@@ -43,14 +44,14 @@ func writeFailHelper(t *testing.T, tmpDir string, exitCode int) []string {
 		if err := os.WriteFile(script, []byte(content), 0600); err != nil {
 			t.Fatalf("failed to write fail script: %v", err)
 		}
-		return []string{"cmd", "/c", script}
+		return []string{absPath(t, "cmd"), "/c", script}
 	}
 	script := filepath.Join(tmpDir, "fail.sh")
 	content := fmt.Sprintf("#!/bin/sh\nexit %d\n", exitCode)
 	if err := os.WriteFile(script, []byte(content), 0755); err != nil {
 		t.Fatalf("failed to write fail script: %v", err)
 	}
-	return []string{"sh", script}
+	return []string{absPath(t, "sh"), script}
 }
 
 func TestCredentialCmd_ValidJSON(t *testing.T) {
@@ -93,9 +94,9 @@ func TestCredentialCmd_Timeout(t *testing.T) {
 
 	var args []string
 	if runtime.GOOS == "windows" {
-		args = []string{"cmd", "/c", "ping", "-n", "10", "127.0.0.1"}
+		args = []string{absPath(t, "cmd"), "/c", "ping", "-n", "10", "127.0.0.1"}
 	} else {
-		args = []string{"sleep", "10"}
+		args = []string{absPath(t, "sleep"), "10"}
 	}
 
 	_, _, err := RunCredentialCmd(ctx, args, false)
@@ -191,4 +192,18 @@ func TestCredentialCmd_VerboseMode(t *testing.T) {
 	if user != "user" || pass != "pass" {
 		t.Errorf("unexpected credentials: user=%q pass=%q", user, pass)
 	}
+}
+
+// absPath resolves a program on PATH: RunCredentialCmd takes absolute paths
+// only.
+func absPath(t *testing.T, name string) string {
+	t.Helper()
+	p, err := exec.LookPath(name)
+	if err != nil {
+		t.Skipf("%s not found: %v", name, err)
+	}
+	if abs, err := filepath.Abs(p); err == nil {
+		return abs
+	}
+	return p
 }

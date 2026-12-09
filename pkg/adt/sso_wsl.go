@@ -151,6 +151,9 @@ func copyFile(src, dst string) error {
 // leaves the cross-compiled helper.
 func FindSSOHelper(explicit string) (string, error) {
 	if explicit != "" {
+		if !filepath.IsAbs(explicit) {
+			return "", fmt.Errorf("configured SSO helper must be an absolute path, got %q", explicit)
+		}
 		if _, err := os.Stat(explicit); err != nil {
 			return "", fmt.Errorf("configured SSO helper not found: %s", explicit)
 		}
@@ -162,9 +165,8 @@ func FindSSOHelper(explicit string) (string, error) {
 		selfDir := filepath.Dir(self)
 		dirs = append(dirs, selfDir, filepath.Join(selfDir, "build"))
 	}
-	if cwd, err := os.Getwd(); err == nil {
-		dirs = append(dirs, cwd, filepath.Join(cwd, "build"))
-	}
+	// Not the working directory: a helper found there would be whatever
+	// the project put there.
 
 	for _, dir := range dirs {
 		candidate := filepath.Join(dir, SSOHelperName)
