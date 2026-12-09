@@ -106,7 +106,7 @@ func TestReadIfNoneMatch(t *testing.T) {
 		s, _ := summarySAP(t)
 		other := strings.Repeat("0", 64)
 		text, isErr := readProg(t, s, map[string]any{"if_none_match": other, "include_context": false})
-		if isErr || text != summaryProgSource {
+		if isErr || backendPayload(t, text) != summaryProgSource {
 			t.Fatalf("a different digest must return the source as a normal read does, got %q", text)
 		}
 	})
@@ -147,7 +147,7 @@ func TestReadIncludeHashCarriesSHA256(t *testing.T) {
 // SAP about ZCL_DEP for its dependency context, so one GET is not a given.
 func TestReadSummaryControlNormalReadFetchesContext(t *testing.T) {
 	s, seen := summarySAP(t)
-	if text, isErr := readProg(t, s, nil); isErr || !strings.HasPrefix(text, summaryProgSource) {
+	if text, isErr := readProg(t, s, map[string]any{"include_context": true}); isErr || backendPayload(t, text) != summaryProgSource {
 		t.Fatalf("normal read: %q", text)
 	}
 	if n := len(seen()); n < 2 {
@@ -179,17 +179,18 @@ func TestReadIfNoneMatchIgnoresChangedDependency(t *testing.T) {
 	t.Cleanup(ts.Close)
 	s := NewServer(&Config{BaseURL: ts.URL, Username: "u", Password: "p", Client: "001", Language: "EN", Mode: "hyperfocused"})
 
-	if text, _ := readProg(t, s, nil); !strings.Contains(text, "first_version") {
+	withContext := map[string]any{"include_context": true}
+	if text, _ := readProg(t, s, withContext); !strings.Contains(text, "first_version") {
 		t.Fatalf("the normal read must carry the dependency's contract:\n%s", text)
 	}
 	mu.Lock()
 	method = "second_version"
 	mu.Unlock()
-	if text, _ := readProg(t, s, nil); !strings.Contains(text, "second_version") {
+	if text, _ := readProg(t, s, withContext); !strings.Contains(text, "second_version") {
 		t.Fatalf("the normal read must change with the dependency:\n%s", text)
 	}
 
-	text, isErr := readProg(t, s, map[string]any{"if_none_match": summaryProgSHA256})
+	text, isErr := readProg(t, s, map[string]any{"if_none_match": summaryProgSHA256, "include_context": true})
 	if isErr || !strings.HasPrefix(text, "unchanged: source sha256 "+summaryProgSHA256) {
 		t.Fatalf("same source, changed dependency: want unchanged, got %q", text)
 	}
@@ -228,19 +229,19 @@ func TestReadIfNoneMatchAndSummaryBypassResponseCache(t *testing.T) {
 	s := NewServer(&Config{BaseURL: ts.URL, Username: "u", Password: "p", Client: "001", Language: "EN", Mode: "hyperfocused"})
 	plain := map[string]any{"include_context": false}
 
-	if text, _ := readProg(t, s, plain); text != summaryProgSource {
+	if text, _ := readProg(t, s, plain); backendPayload(t, text) != summaryProgSource {
 		t.Fatalf("first read: %q", text)
 	}
 	mu.Lock()
 	body = v2
 	mu.Unlock()
 	// The control: the cache is on, and a plain read still gets v1 from it.
-	if text, _ := readProg(t, s, plain); text != summaryProgSource {
+	if text, _ := readProg(t, s, plain); backendPayload(t, text) != summaryProgSource {
 		t.Fatalf("the response cache is not on in this test (plain read got %q)", text)
 	}
 
 	text, isErr := readProg(t, s, map[string]any{"if_none_match": summaryProgSHA256, "include_context": false})
-	if isErr || text != v2 {
+	if isErr || backendPayload(t, text) != v2 {
 		t.Fatalf("v1's sha256 against a source now v2: want the v2 body, got %q", text)
 	}
 	text, _ = readProg(t, s, map[string]any{"summary": true})
@@ -248,7 +249,7 @@ func TestReadIfNoneMatchAndSummaryBypassResponseCache(t *testing.T) {
 		t.Fatalf("summary must be of v2:\n%s", text)
 	}
 	// The fresh read refreshed the cache: a plain read now has v2.
-	if text, _ := readProg(t, s, plain); text != v2 {
+	if text, _ := readProg(t, s, plain); backendPayload(t, text) != v2 {
 		t.Fatalf("after a fresh read the cache should hold v2, got %q", text)
 	}
 }
