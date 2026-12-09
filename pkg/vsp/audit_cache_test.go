@@ -14,12 +14,28 @@ import (
 	"github.com/oisee/vibing-steampunk/pkg/graph"
 )
 
+// privateAuditDir is an owner-only directory for a test store, with the
+// per-user cache and key directories pointed inside the test's temporary
+// tree, so no test touches the real ones.
+func privateAuditDir(t *testing.T) string {
+	t.Helper()
+	root := t.TempDir()
+	t.Setenv("HOME", root) // macOS ignores the XDG variables
+	t.Setenv("XDG_CONFIG_HOME", filepath.Join(root, "config"))
+	t.Setenv("XDG_CACHE_HOME", filepath.Join(root, "cache"))
+	dir := filepath.Join(root, "store")
+	if err := os.Mkdir(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	return dir
+}
+
 // newTempCache opens a fresh auditCache rooted in the test's temp dir.
 // Using t.TempDir() guarantees the file is cleaned up after the test and
 // never collides with a developer's real /tmp/vsp-audit-cache-*.db.
 func newTempCache(t *testing.T) *auditCache {
 	t.Helper()
-	path := filepath.Join(t.TempDir(), "audit_cache_test.db")
+	path := filepath.Join(privateAuditDir(t), "audit_cache_test.db")
 	c, err := openAuditCache("testsys", path)
 	if err != nil {
 		t.Fatalf("openAuditCache failed: %v", err)
@@ -66,7 +82,7 @@ func TestAuditCache_PutGetRoundtrip(t *testing.T) {
 // handle close+reopen. This guards against "we cached to memory only"
 // regressions and makes sure consecutive vsp invocations warm-hit.
 func TestAuditCache_Persistence(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "persist.db")
+	path := filepath.Join(privateAuditDir(t), "persist.db")
 
 	c1, err := openAuditCache("sys", path)
 	if err != nil {
@@ -283,7 +299,7 @@ func refsEqual(a, b []graph.TableCodeRef) bool {
 // /tmp default. Regression guard: an earlier refactor once made the
 // override silently fall back to /tmp.
 func TestAuditCache_FilesystemIsolation(t *testing.T) {
-	dir := t.TempDir()
+	dir := privateAuditDir(t)
 	explicit := filepath.Join(dir, "isolation.db")
 	c, err := openAuditCache("whatever", explicit)
 	if err != nil {

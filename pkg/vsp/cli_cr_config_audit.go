@@ -64,6 +64,9 @@ Uses CROSS / WBCROSSGT / E071K as the source of truth — never regex.
 
 Requires transport_attribute to be configured (.vsp.json or SAP_TRANSPORT_ATTRIBUTE env).
 
+Every value is queried from the system unless --use-cache (or --cache PATH)
+is given; a report built with cached values says so and is not evidence.
+
 Examples:
   vsp cr-config-audit JIRA-12345
   vsp cr-config-audit JIRA-12345 --details
@@ -76,8 +79,9 @@ func init() {
 	crConfigAuditCmd.Flags().Bool("details", false, "Show every code reference and every customizing row")
 	crConfigAuditCmd.Flags().String("format", "text", "Output format: text, json, md, or html")
 	crConfigAuditCmd.Flags().String("report", "", "Write report to file: html, md, json, or filename.{html,md,json}")
-	crConfigAuditCmd.Flags().String("cache", "", "Path to sqlite cache file (default: /tmp/vsp-audit-cache-<system>.db)")
-	crConfigAuditCmd.Flags().Bool("no-cache", false, "Disable the persistent DDIC cache for this run")
+	crConfigAuditCmd.Flags().Bool("use-cache", false, "Use the persistent DDIC cache (<user cache dir>/vsp/audit/<system>.db); the report is then marked exploratory, not evidence")
+	crConfigAuditCmd.Flags().String("cache", "", "Use the persistent DDIC cache at this path (implies --use-cache; refused inside a git working copy)")
+	crConfigAuditCmd.Flags().Bool("no-cache", false, "Do not use the persistent DDIC cache (the default; overrides --use-cache and --cache)")
 	crConfigAuditCmd.Flags().Bool("value-level", false, "Run the v2a-min value-level analyser (source fetch + literal extractor + TABKEY cross-match)")
 	rootCmd.AddCommand(crConfigAuditCmd)
 }
@@ -100,18 +104,11 @@ func runCRConfigAudit(cmd *cobra.Command, args []string) error {
 
 	ctx := context.Background()
 
-	// Open the DDIC cache unless the user disabled it. Failure to open is
-	// non-fatal — we just run without a warm cache and log the reason.
-	var cache *auditCache
-	if noCache, _ := cmd.Flags().GetBool("no-cache"); !noCache {
-		cachePath, _ := cmd.Flags().GetString("cache")
-		c, err := openAuditCache(params.Name, cachePath)
-		if err != nil {
-			fmt.Fprintf(os.Stderr, "  [cache warn] %v — running without cache\n", err)
-		} else {
-			cache = c
-			defer cache.Close()
-		}
+	// The DDIC cache is opt-in: the report may be used as evidence, and a
+	// value read from a local file is not.
+	cache, cacheEnabled := openRequestedAuditCache(cmd, params.Name)
+	if cache != nil {
+		defer cache.Close()
 	}
 
 	trList, err := resolveCRTransports(ctx, client, crID, attr)
@@ -240,7 +237,37 @@ func runCRConfigAudit(cmd *cobra.Command, args []string) error {
 	// Orphan slice is fully populated.
 	runTransitiveReach(ctx, client, report, fullScope, cache)
 
+	report.DataSource = auditDataSource(cacheEnabled, cache)
 	return outputCRConfigAudit(cmd, report)
+}
+
+// openRequestedAuditCache opens the DDIC cache only when the operator asked
+// for it (--use-cache or --cache, and not --no-cache). Failure to open is
+// non-fatal: the run continues uncached and says why.
+func openRequestedAuditCache(cmd *cobra.Command, systemName string) (*auditCache, bool) {
+	useCache, _ := cmd.Flags().GetBool("use-cache")
+	cachePath, _ := cmd.Flags().GetString("cache")
+	noCache, _ := cmd.Flags().GetBool("no-cache")
+	if !(useCache || cachePath != "") || noCache {
+		return nil, false
+	}
+	c, err := openAuditCache(systemName, cachePath)
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "  [cache warn] %v — running without cache\n", err)
+		return nil, true
+	}
+	return c, true
+}
+
+// auditDataSource states where a report's inputs came from.
+func auditDataSource(enabled bool, cache *auditCache) *graph.AuditDataSource {
+	ds := &graph.AuditDataSource{CacheEnabled: enabled && cache != nil}
+	if cache != nil {
+		ds.CacheHits = cache.Hits()
+		ds.CachePath = cache.path
+	}
+	ds.Live = ds.CacheHits == 0
+	return ds
 }
 
 // outputCRConfigAudit resolves --report / --format / --details flags and
@@ -1098,6 +1125,7 @@ func printCRConfigAuditMarkdown(r *graph.CRConfigAuditReport, details bool) {
 	}
 	fmt.Printf("# CR %s — Code ↔ Customizing Alignment Audit\n\n", r.CRID)
 	fmt.Printf("**Status:** %s\n\n", status)
+	fmt.Printf("**Origin:** %s\n\n", r.DataSource.Describe())
 	fmt.Printf("## Transports\n\n")
 	fmt.Printf("- Workbench TRs (%d): %s\n", len(r.Transports.WorkbenchTRs), strings.Join(r.Transports.WorkbenchTRs, ", "))
 	fmt.Printf("- Customizing TRs (%d): %s\n", len(r.Transports.CustomizingTRs), strings.Join(r.Transports.CustomizingTRs, ", "))
@@ -1226,6 +1254,7 @@ func printCRConfigAuditHTML(r *graph.CRConfigAuditReport, details bool) {
 `, esc(r.CRID))
 
 	fmt.Printf("<h1>CR %s — Code ↔ Customizing Alignment Audit</h1>\n", esc(r.CRID))
+	fmt.Printf("<p class=\"origin\"><strong>Origin:</strong> %s</p>\n", esc(r.DataSource.Describe()))
 	fmt.Printf("<p>Status: <span class=\"%s\">%s</span></p>\n", statusClass, status)
 
 	fmt.Println("<h2>Transports</h2>")
@@ -1577,6 +1606,7 @@ func splitTransportsByFunction(ctx context.Context, client *adt.Client, trList [
 
 func printCRConfigAuditText(r *graph.CRConfigAuditReport, details bool) {
 	fmt.Printf("CR %s — Code ↔ Customizing Alignment Audit\n", r.CRID)
+	fmt.Printf("Origin: %s\n", r.DataSource.Describe())
 	fmt.Printf("Workbench TRs: %d | Customizing TRs: %d", len(r.Transports.WorkbenchTRs), len(r.Transports.CustomizingTRs))
 	if len(r.Transports.OtherTRs) > 0 {
 		fmt.Printf(" | Other: %d", len(r.Transports.OtherTRs))
