@@ -364,6 +364,7 @@ func TestUpdateRedirectPolicy(t *testing.T) {
 // End to end: the API answers with a redirect on the same host, and the
 // followed request carries no token.
 func TestUpdateTokenNotSentOnRedirect(t *testing.T) {
+	var followed atomic.Int32
 	srv := fakeReleaseWith(t, releaseFixture{repo: defaultReleaseRepo, tag: "v2.57.0", binary: []byte("x"), checksums: goodChecksums,
 		mux: func(m *http.ServeMux, srv *httptest.Server) {
 			m.HandleFunc("/repos/moved/repo/releases/latest", func(w http.ResponseWriter, r *http.Request) {
@@ -373,6 +374,7 @@ func TestUpdateTokenNotSentOnRedirect(t *testing.T) {
 				http.Redirect(w, r, "/repos/"+defaultReleaseRepo+"/releases/tags/v2.57.0-moved", http.StatusMovedPermanently)
 			})
 			m.HandleFunc("/repos/"+defaultReleaseRepo+"/releases/tags/v2.57.0-moved", func(w http.ResponseWriter, r *http.Request) {
+				followed.Add(1)
 				if r.Header.Get("Authorization") != "" {
 					t.Error("token forwarded on a redirect")
 				}
@@ -382,6 +384,9 @@ func TestUpdateTokenNotSentOnRedirect(t *testing.T) {
 	setUpdateBase(t, srv)
 	t.Setenv("GITHUB_TOKEN", "test-token")
 	_, _ = fetchRelease(context.Background(), "moved/repo", "")
+	if followed.Load() != 1 {
+		t.Errorf("the redirect was followed %d times, want 1", followed.Load())
+	}
 }
 
 // An asset URL that is not this repository's own release download on the
