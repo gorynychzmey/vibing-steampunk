@@ -2,6 +2,7 @@ package adt
 
 import (
 	"fmt"
+	"regexp"
 	"strings"
 )
 
@@ -218,32 +219,7 @@ func (s *SafetyConfig) IsTransportAllowed(transport string) bool {
 	if !s.EnableTransports {
 		return false
 	}
-
-	// Empty AllowedTransports = all transports allowed
-	if len(s.AllowedTransports) == 0 {
-		return true
-	}
-
-	transport = strings.ToUpper(transport)
-
-	for _, allowed := range s.AllowedTransports {
-		allowed = strings.ToUpper(allowed)
-
-		// Exact match
-		if allowed == transport {
-			return true
-		}
-
-		// Wildcard match (e.g., "A4HK*" matches "A4HK900110", etc.)
-		if strings.HasSuffix(allowed, "*") {
-			prefix := strings.TrimSuffix(allowed, "*")
-			if strings.HasPrefix(transport, prefix) {
-				return true
-			}
-		}
-	}
-
-	return false
+	return s.isTransportInWhitelist(transport)
 }
 
 // IsTransportWriteAllowed checks if write operations on transports are allowed
@@ -256,6 +232,14 @@ func (s *SafetyConfig) IsTransportWriteAllowed() bool {
 
 // CheckTransport returns an error if the transport operation is not allowed
 func (s *SafetyConfig) CheckTransport(transport, opName string, isWrite bool) error {
+	// A named request must be well-formed before any other decision: the
+	// allowlist matches it, and the operation puts it into a URL.
+	if transport != "" && transport != "*" {
+		if err := ValidateTransportNumber(transport); err != nil {
+			return fmt.Errorf("operation '%s': %w", opName, err)
+		}
+	}
+
 	// For read operations (ListTransports, GetTransport), allow if:
 	// - EnableTransports is true, OR
 	// - AllowTransportableEdits is true (user needs to discover transports)
@@ -305,6 +289,9 @@ func (s *SafetyConfig) CheckTransportableEdit(transport, opName string) error {
 	if transport == "" {
 		return nil // No transport = local object, always allowed
 	}
+	if err := ValidateTransportNumber(transport); err != nil {
+		return fmt.Errorf("operation '%s': %w", opName, err)
+	}
 
 	if !s.AllowTransportableEdits {
 		return fmt.Errorf(
@@ -326,31 +313,63 @@ func (s *SafetyConfig) CheckTransportableEdit(transport, opName string) error {
 
 // isTransportInWhitelist checks if a transport matches the AllowedTransports whitelist
 // This is a helper that doesn't check EnableTransports (unlike IsTransportAllowed)
+//
+// The value must be a well-formed request number (ValidateTransportNumber):
+// anything else matches no entry, so a value that starts with an allowed
+// prefix and goes on with path or query syntax is not admitted. An entry is a
+// request number, or a prefix of request-number characters followed by '*'
+// (a lone '*' allows every request); an entry of any other shape matches
+// nothing.
 func (s *SafetyConfig) isTransportInWhitelist(transport string) bool {
+	number, err := NormalizeTransportNumber(transport)
+	if err != nil {
+		return false
+	}
 	if len(s.AllowedTransports) == 0 {
 		return true // Empty whitelist = all allowed
 	}
 
-	transport = strings.ToUpper(transport)
-
 	for _, allowed := range s.AllowedTransports {
-		allowed = strings.ToUpper(allowed)
-
-		// Exact match
-		if allowed == transport {
-			return true
+		allowed = strings.ToUpper(strings.TrimSpace(allowed))
+		prefix, wildcard := strings.CutSuffix(allowed, "*")
+		if !transportAllowEntryRe.MatchString(prefix) {
+			continue
 		}
-
-		// Wildcard match (e.g., "DEVK*" matches "DEVK900123", etc.)
-		if strings.HasSuffix(allowed, "*") {
-			prefix := strings.TrimSuffix(allowed, "*")
-			if strings.HasPrefix(transport, prefix) {
+		if wildcard {
+			if strings.HasPrefix(number, prefix) {
 				return true
 			}
+		} else if prefix == number {
+			return true
 		}
 	}
 
 	return false
+}
+
+// transportAllowEntryRe is the part of an AllowedTransports entry before an
+// optional trailing '*': request-number characters only, or nothing at all.
+var transportAllowEntryRe = regexp.MustCompile(`^[A-Z0-9]{0,10}$`)
+
+// NormalizeTransportNumber trims and upper-cases a transport request (or
+// task) number and checks it against the request number format,
+// <SID>K<6 alphanumerics> -- the same expression transport import uses. It is
+// the one validation every component that accepts a request number shares:
+// the value goes into URL paths and query strings, so it is refused rather
+// than escaped or normalised when it carries anything else.
+func NormalizeTransportNumber(transport string) (string, error) {
+	number := strings.ToUpper(strings.TrimSpace(transport))
+	if !requestRe.MatchString(number) {
+		return "", fmt.Errorf("transport request number %q is not <SID>K followed by 6 letters or digits (e.g. A4HK900001)", transport)
+	}
+	return number, nil
+}
+
+// ValidateTransportNumber reports whether transport is a well-formed request
+// number; see NormalizeTransportNumber.
+func ValidateTransportNumber(transport string) error {
+	_, err := NormalizeTransportNumber(transport)
+	return err
 }
 
 // String returns a human-readable description of the safety configuration

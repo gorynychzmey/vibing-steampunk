@@ -20,18 +20,18 @@ import (
 // since its objects stay locked in the original -- is not released; ADT asks
 // whether to release it anyway.
 const testReleaseLockedXML = `<?xml version="1.0" encoding="utf-8"?><tm:root tm:useraction="newreleasejobs" ` +
-	`tm:releasetimestamp="20260101120000 " tm:releaseobjlock="yes" tm:number="TR-EXAMPLE" xmlns:tm="http://www.sap.com/cts/adt/tm">` +
-	`<tm:releasereports><chkrun:checkReport chkrun:reporter="transportrelease" chkrun:triggeringUri="/sap/bc/adt/cts/transportrequests/TR-EXAMPLE" ` +
+	`tm:releasetimestamp="20260101120000 " tm:releaseobjlock="yes" tm:number="TRXK900104" xmlns:tm="http://www.sap.com/cts/adt/tm">` +
+	`<tm:releasereports><chkrun:checkReport chkrun:reporter="transportrelease" chkrun:triggeringUri="/sap/bc/adt/cts/transportrequests/TRXK900104" ` +
 	`chkrun:status="relwithignlock" chkrun:statusText="Not all objects in the request could be locked&#10; Do you want to release them anyway?" ` +
 	`xmlns:chkrun="http://www.sap.com/adt/checkrun"><chkrun:checkMessageList>` +
-	`<chkrun:checkMessage chkrun:uri="/sap/bc/adt/cts/transportrequests/TR-EXAMPLE" chkrun:type="E" chkrun:shortText="ZCL_DEMO_A is locked in request/task TR-TASK"/>` +
-	`<chkrun:checkMessage chkrun:uri="/sap/bc/adt/cts/transportrequests/TR-EXAMPLE" chkrun:type="E" chkrun:shortText="ZCL_DEMO_B is locked in request/task TR-TASK"/>` +
+	`<chkrun:checkMessage chkrun:uri="/sap/bc/adt/cts/transportrequests/TRXK900104" chkrun:type="E" chkrun:shortText="ZCL_DEMO_A is locked in request/task TRXK900122"/>` +
+	`<chkrun:checkMessage chkrun:uri="/sap/bc/adt/cts/transportrequests/TRXK900104" chkrun:type="E" chkrun:shortText="ZCL_DEMO_B is locked in request/task TRXK900122"/>` +
 	`</chkrun:checkMessageList></chkrun:checkReport></tm:releasereports></tm:root>`
 
 const testReleaseReleasedXML = `<?xml version="1.0" encoding="utf-8"?><tm:root tm:useraction="relwithignlock" ` +
-	`tm:releasetimestamp="20260101120001 " tm:number="TR-EXAMPLE" xmlns:tm="http://www.sap.com/cts/adt/tm">` +
-	`<tm:releasereports><chkrun:checkReport chkrun:reporter="transportrelease" chkrun:triggeringUri="/sap/bc/adt/cts/transportrequests/TR-EXAMPLE" ` +
-	`chkrun:status="released" chkrun:statusText="Release for request/task TR-EXAMPLE has been started" ` +
+	`tm:releasetimestamp="20260101120001 " tm:number="TRXK900104" xmlns:tm="http://www.sap.com/cts/adt/tm">` +
+	`<tm:releasereports><chkrun:checkReport chkrun:reporter="transportrelease" chkrun:triggeringUri="/sap/bc/adt/cts/transportrequests/TRXK900104" ` +
+	`chkrun:status="released" chkrun:statusText="Release for request/task TRXK900104 has been started" ` +
 	`xmlns:chkrun="http://www.sap.com/adt/checkrun"/></tm:releasereports></tm:root>`
 
 type releaseCall struct {
@@ -76,7 +76,7 @@ func newReleaseClient(t *testing.T, answer map[string]string) (*Client, func() [
 func TestReleaseTransportV2_ALockedRequestIsNotReportedAsReleased(t *testing.T) {
 	client, _ := newReleaseClient(t, map[string]string{"newreleasejobs": testReleaseLockedXML})
 
-	err := client.ReleaseTransportV2(context.Background(), "TR-EXAMPLE", ReleaseTransportOptions{})
+	err := client.ReleaseTransportV2(context.Background(), "TRXK900104", ReleaseTransportOptions{})
 	if err == nil {
 		t.Fatal("reported success for a request ADT did not release")
 	}
@@ -90,7 +90,7 @@ func TestReleaseTransportV2_ALockedRequestIsNotReportedAsReleased(t *testing.T) 
 func TestReleaseTransportV2_Released(t *testing.T) {
 	client, _ := newReleaseClient(t, map[string]string{"newreleasejobs": testReleaseReleasedXML})
 
-	if err := client.ReleaseTransportV2(context.Background(), "TR-EXAMPLE", ReleaseTransportOptions{}); err != nil {
+	if err := client.ReleaseTransportV2(context.Background(), "TRXK900104", ReleaseTransportOptions{}); err != nil {
 		t.Fatalf("a released request came back as an error: %v", err)
 	}
 }
@@ -100,14 +100,14 @@ func TestReleaseTransportV2_Released(t *testing.T) {
 func TestReleaseTransportV2_IgnoreLocksSendsTheRootDocument(t *testing.T) {
 	client, calls := newReleaseClient(t, map[string]string{"relwithignlock": testReleaseReleasedXML})
 
-	if err := client.ReleaseTransportV2(context.Background(), "tr-example", ReleaseTransportOptions{IgnoreLocks: true}); err != nil {
+	if err := client.ReleaseTransportV2(context.Background(), "trxk900104", ReleaseTransportOptions{IgnoreLocks: true}); err != nil {
 		t.Fatalf("ReleaseTransportV2 with IgnoreLocks: %v", err)
 	}
 	got := calls()
 	if len(got) != 1 || got[0].action != "relwithignlock" {
 		t.Fatalf("calls = %+v, want one relwithignlock", got)
 	}
-	for _, want := range []string{"<tm:root", `tm:useraction="relwithignlock"`, `tm:number="TR-EXAMPLE"`} {
+	for _, want := range []string{"<tm:root", `tm:useraction="relwithignlock"`, `tm:number="TRXK900104"`} {
 		if !strings.Contains(got[0].body, want) {
 			t.Errorf("body lacks %s: %s", want, got[0].body)
 		}
@@ -122,7 +122,7 @@ func TestReleaseTransportV2_IgnoreLocksSendsTheRootDocument(t *testing.T) {
 func TestReleaseTransportV2_NoReportKeepsTheOldBehaviour(t *testing.T) {
 	client, _ := newReleaseClient(t, map[string]string{"newreleasejobs": ""})
 
-	if err := client.ReleaseTransportV2(context.Background(), "TR-EXAMPLE", ReleaseTransportOptions{}); err != nil {
+	if err := client.ReleaseTransportV2(context.Background(), "TRXK900104", ReleaseTransportOptions{}); err != nil {
 		t.Fatalf("an empty answer became an error: %v", err)
 	}
 }
@@ -131,13 +131,13 @@ func TestReleaseTransportV2_NoReportKeepsTheOldBehaviour(t *testing.T) {
 // released. An empty answer keeps the old meaning.
 func TestReleaseTransportV2_AnUnreadableAnswerIsNotSuccess(t *testing.T) {
 	client, _ := newReleaseClient(t, map[string]string{"newreleasejobs": testReleaseLockedXML[:200]})
-	err := client.ReleaseTransportV2(context.Background(), "TR-EXAMPLE", ReleaseTransportOptions{})
+	err := client.ReleaseTransportV2(context.Background(), "TRXK900104", ReleaseTransportOptions{})
 	if err == nil || !strings.Contains(err.Error(), "cannot be read") {
 		t.Fatalf("a truncated answer: err = %v", err)
 	}
 
 	client, _ = newReleaseClient(t, map[string]string{"newreleasejobs": ""})
-	if err := client.ReleaseTransportV2(context.Background(), "TR-EXAMPLE", ReleaseTransportOptions{}); err != nil {
+	if err := client.ReleaseTransportV2(context.Background(), "TRXK900104", ReleaseTransportOptions{}); err != nil {
 		t.Errorf("an empty answer: %v", err)
 	}
 }

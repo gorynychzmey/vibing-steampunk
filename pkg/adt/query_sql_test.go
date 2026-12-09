@@ -56,7 +56,7 @@ func TestNormalizeOpenSQL(t *testing.T) {
 func TestWrapSQL_BreaksAnINListWithoutBlanks(t *testing.T) {
 	var lits []string
 	for i := 0; i < 50; i++ {
-		lits = append(lits, "'TR-EXAMPLE'")
+		lits = append(lits, "'TRXK900104'")
 	}
 	q := "SELECT trkorr FROM e070 WHERE trkorr IN (" + strings.Join(lits, ",") + ")"
 	w := wrapSQL(q)

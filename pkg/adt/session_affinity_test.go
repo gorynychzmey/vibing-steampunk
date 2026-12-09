@@ -435,7 +435,7 @@ func TestMutationMarker_StillEnforcesTransportPolicy(t *testing.T) {
 		Op:        OpUpdate,
 		OpName:    "UpdateSource",
 		ObjectURL: objectURL + "/source/main",
-		Transport: "TR-EXAMPLE",
+		Transport: "TRXK900104",
 	})
 	if err == nil {
 		t.Fatal("a marked context skipped the transportable-edit check: " +

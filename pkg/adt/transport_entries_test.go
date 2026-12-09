@@ -38,10 +38,10 @@ func noHeader(context.Context, string) (map[string]any, error) {
 
 func entriesRequest() *TransportDetails {
 	return &TransportDetails{
-		TransportSummary: TransportSummary{Number: "TR-REQ"},
+		TransportSummary: TransportSummary{Number: "TRXK900120"},
 		Tasks: []TransportTaskV2{
-			{Number: "TR-OTHER", Owner: "SOMEONE", Status: "D", Objects: []TransportObjectV2{{PgmID: "R3TR", Type: "PROG", Name: "ZDEMO"}}},
-			{Number: "TR-MINE", Owner: "TESTUSER", Status: "D"},
+			{Number: "TRXK900117", Owner: "SOMEONE", Status: "D", Objects: []TransportObjectV2{{PgmID: "R3TR", Type: "PROG", Name: "ZDEMO"}}},
+			{Number: "TRXK900112", Owner: "TESTUSER", Status: "D"},
 		},
 	}
 }
@@ -55,14 +55,14 @@ func TestAddTransportObjects_GoesToTheCallersTaskWithTableKeys(t *testing.T) {
 	if err != nil {
 		t.Fatalf("addTransportObjects: %v", err)
 	}
-	if res.Task != "TR-MINE" || len(res.Added) != 2 || res.Keys != 2 {
+	if res.Task != "TRXK900112" || len(res.Added) != 2 || res.Keys != 2 {
 		t.Errorf("result = %+v", res)
 	}
 	if len(bridge.calls) != 1 || bridge.calls[0].fm != "TR_APPEND_TO_COMM_OBJS_KEYS" {
 		t.Fatalf("calls = %+v", bridge.calls)
 	}
 	p := bridge.calls[0].params
-	if p["WI_TRKORR"] != "TR-MINE" || p["IV_DIALOG"] != "" {
+	if p["WI_TRKORR"] != "TRXK900112" || p["IV_DIALOG"] != "" {
 		t.Errorf("WI_TRKORR %v, IV_DIALOG %q", p["WI_TRKORR"], p["IV_DIALOG"])
 	}
 	wantE071 := []any{
@@ -82,11 +82,11 @@ func TestAddTransportObjects_GoesToTheCallersTaskWithTableKeys(t *testing.T) {
 }
 
 func TestAddTransportObjects_ReportsSAPsMessage(t *testing.T) {
-	bridge := &fakeOrganizer{result: RFCResult{Subrc: 99, Message: "Object ZDEMO is locked in request TR-X"}}
+	bridge := &fakeOrganizer{result: RFCResult{Subrc: 99, Message: "Object ZDEMO is locked in request TRXK900126"}}
 	_, err := addTransportObjects(context.Background(), bridge, noHeader, entriesRequest(), "", "TESTUSER", []TransportEntry{
 		{TransportObjectKey: TransportObjectKey{"R3TR", "PROG", "ZDEMO"}},
 	})
-	if err == nil || !strings.Contains(err.Error(), "locked in request TR-X") {
+	if err == nil || !strings.Contains(err.Error(), "locked in request TRXK900126") {
 		t.Errorf("err = %v, want SAP's message", err)
 	}
 }
@@ -114,12 +114,12 @@ func TestRemoveTransportObject_FromTheTaskThatHoldsIt(t *testing.T) {
 	if err != nil {
 		t.Fatalf("removeTransportObject: %v", err)
 	}
-	if !res.Removed || res.Task != "TR-OTHER" {
+	if !res.Removed || res.Task != "TRXK900117" {
 		t.Errorf("result = %+v", res)
 	}
 	p := bridge.calls[0].params
 	if bridge.calls[0].fm != "TRINT_DELETE_COMM_OBJECT_KEYS" ||
-		!reflect.DeepEqual(p["CS_REQUEST"], map[string]any{"H": map[string]any{"TRKORR": "TR-OTHER"}}) ||
+		!reflect.DeepEqual(p["CS_REQUEST"], map[string]any{"H": map[string]any{"TRKORR": "TRXK900117"}}) ||
 		!reflect.DeepEqual(p["IS_E071_DELETE"], map[string]any{"PGMID": "R3TR", "OBJECT": "PROG", "OBJ_NAME": "ZDEMO"}) {
 		t.Errorf("call = %+v", bridge.calls[0])
 	}
@@ -132,8 +132,8 @@ func TestRemoveTransportObject_MethodEntry(t *testing.T) {
 	const e071Name = "ZCL_VSP_APC_HANDLER           CLASS_CONSTRUCTOR"
 	for _, listed := range []string{e071Name, "ZCL_VSP_APC_HANDLER CLASS_CONSTRUCTOR"} {
 		details := &TransportDetails{
-			TransportSummary: TransportSummary{Number: "TR-REQ"},
-			Tasks: []TransportTaskV2{{Number: "TR-TASK", Owner: "TESTUSER", Status: "D",
+			TransportSummary: TransportSummary{Number: "TRXK900120"},
+			Tasks: []TransportTaskV2{{Number: "TRXK900122", Owner: "TESTUSER", Status: "D",
 				Objects: []TransportObjectV2{{PgmID: "LIMU", Type: "METH", Name: listed}}}},
 		}
 		key, err := ParseTransportObject("LIMU METH ZCL_VSP_APC_HANDLER CLASS_CONSTRUCTOR")
@@ -141,8 +141,8 @@ func TestRemoveTransportObject_MethodEntry(t *testing.T) {
 			t.Fatal(err)
 		}
 		bridge := &fakeOrganizer{}
-		res, err := removeTransportObject(context.Background(), bridge, details, "TR-TASK", key)
-		if err != nil || !res.Removed || res.Task != "TR-TASK" {
+		res, err := removeTransportObject(context.Background(), bridge, details, "TRXK900122", key)
+		if err != nil || !res.Removed || res.Task != "TRXK900122" {
 			t.Fatalf("listed as %q: %+v %v", listed, res, err)
 		}
 		if got := bridge.calls[0].params["IS_E071_DELETE"]; !reflect.DeepEqual(got, map[string]any{"PGMID": "LIMU", "OBJECT": "METH", "OBJ_NAME": e071Name}) {
@@ -163,13 +163,13 @@ func TestRemoveTransportObject_RefusesAnEntryThatIsNotThere(t *testing.T) {
 
 func TestAddTransportObjects_ClassifiesAnUnclassifiedTaskFirst(t *testing.T) {
 	details := &TransportDetails{
-		TransportSummary: TransportSummary{Number: "TR-REQ"},
-		Tasks:            []TransportTaskV2{{Number: "TR-MINE", Owner: "TESTUSER", Status: "D", Type: "Unclassified"}},
+		TransportSummary: TransportSummary{Number: "TRXK900120"},
+		Tasks:            []TransportTaskV2{{Number: "TRXK900112", Owner: "TESTUSER", Status: "D", Type: "Unclassified"}},
 	}
-	header := map[string]any{"TRKORR": "TR-MINE", "TRFUNCTION": "X", "STRKORR": "TR-REQ", "KORRDEV": "SYST"}
+	header := map[string]any{"TRKORR": "TRXK900112", "TRFUNCTION": "X", "STRKORR": "TRXK900120", "KORRDEV": "SYST"}
 	read := func(_ context.Context, number string) (map[string]any, error) {
-		if number != "TR-MINE" {
-			t.Errorf("read the header of %s, want TR-MINE", number)
+		if number != "TRXK900112" {
+			t.Errorf("read the header of %s, want TRXK900112", number)
 		}
 		return header, nil
 	}
@@ -199,33 +199,33 @@ func TestAddTransportObjects_ClassifiesAnUnclassifiedTaskFirst(t *testing.T) {
 func TestTransportTree_ReadsTheRequestOfATask(t *testing.T) {
 	header := `<?xml version="1.0" encoding="utf-8"?>
 <tm:root xmlns:tm="http://www.sap.com/cts/adt/tm">
-  <tm:request tm:number="TR-EXAMPLE" tm:owner="TESTUSER" tm:desc="Demo" tm:status="D"/>
+  <tm:request tm:number="TRXK900104" tm:owner="TESTUSER" tm:desc="Demo" tm:status="D"/>
 </tm:root>`
 	full := `<?xml version="1.0" encoding="utf-8"?>
 <tm:root xmlns:tm="http://www.sap.com/cts/adt/tm">
-  <tm:request tm:number="TR-EXAMPLE" tm:owner="TESTUSER" tm:desc="Demo" tm:status="D">
-    <tm:task tm:number="TR-EXAMPLE-T" tm:owner="TESTUSER" tm:desc="Demo" tm:status="D">
+  <tm:request tm:number="TRXK900104" tm:owner="TESTUSER" tm:desc="Demo" tm:status="D">
+    <tm:task tm:number="TRXK900109" tm:owner="TESTUSER" tm:desc="Demo" tm:status="D">
       <tm:abap_object tm:pgmid="R3TR" tm:type="PROG" tm:name="ZDEMO"/>
     </tm:task>
   </tm:request>
 </tm:root>`
 	c, mock := newTransportTestClient(t, map[string][]string{
-		"/sap/bc/adt/cts/transportrequests/TR-EXAMPLE-T": {header},
-		"/sap/bc/adt/cts/transportrequests/TR-EXAMPLE":   {full},
+		"/sap/bc/adt/cts/transportrequests/TRXK900109": {header},
+		"/sap/bc/adt/cts/transportrequests/TRXK900104": {full},
 	})
-	details, err := c.transportTree(context.Background(), "TR-EXAMPLE-T")
+	details, err := c.transportTree(context.Background(), "TRXK900109")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := holderOf(details, TransportObjectKey{PgmID: "R3TR", Object: "PROG", Name: "ZDEMO"}); got != "TR-EXAMPLE-T" {
-		t.Errorf("entry found in %q, want the task TR-EXAMPLE-T", got)
+	if got := holderOf(details, TransportObjectKey{PgmID: "R3TR", Object: "PROG", Name: "ZDEMO"}); got != "TRXK900109" {
+		t.Errorf("entry found in %q, want the task TRXK900109", got)
 	}
 	if len(mock.requests) != 2 {
 		t.Errorf("%d reads, want the task and then its request", len(mock.requests))
 	}
 
-	c, mock = newTransportTestClient(t, map[string][]string{"/sap/bc/adt/cts/transportrequests/TR-EXAMPLE": {full}})
-	if _, err := c.transportTree(context.Background(), "TR-EXAMPLE"); err != nil {
+	c, mock = newTransportTestClient(t, map[string][]string{"/sap/bc/adt/cts/transportrequests/TRXK900104": {full}})
+	if _, err := c.transportTree(context.Background(), "TRXK900104"); err != nil {
 		t.Fatal(err)
 	}
 	if len(mock.requests) != 1 {
@@ -301,17 +301,17 @@ func TestRemoveTransportObject_SaysWhenTheLockMayRemain(t *testing.T) {
 // the caller's own; taking an entry out of a named task looks only there.
 func TestTransportEntries_HonourANamedTask(t *testing.T) {
 	bridge := &fakeOrganizer{}
-	res, err := addTransportObjects(context.Background(), bridge, noHeader, entriesRequest(), "TR-OTHER", "TESTUSER", []TransportEntry{
+	res, err := addTransportObjects(context.Background(), bridge, noHeader, entriesRequest(), "TRXK900117", "TESTUSER", []TransportEntry{
 		{TransportObjectKey: TransportObjectKey{"R3TR", "PROG", "ZDEMO2"}},
 	})
-	if err != nil || res.Task != "TR-OTHER" {
+	if err != nil || res.Task != "TRXK900117" {
 		t.Fatalf("add to a named task: %+v %v", res, err)
 	}
-	if _, rerr := removeTransportObject(context.Background(), &sequenceOrganizer{}, entriesRequest(), "TR-MINE", TransportObjectKey{"R3TR", "PROG", "ZDEMO"}); rerr == nil || !strings.Contains(rerr.Error(), "not in TR-MINE") {
+	if _, rerr := removeTransportObject(context.Background(), &sequenceOrganizer{}, entriesRequest(), "TRXK900112", TransportObjectKey{"R3TR", "PROG", "ZDEMO"}); rerr == nil || !strings.Contains(rerr.Error(), "not in TRXK900112") {
 		t.Errorf("remove from a named task that does not hold it: %v", rerr)
 	}
-	res2, err := removeTransportObject(context.Background(), &sequenceOrganizer{}, entriesRequest(), "TR-OTHER", TransportObjectKey{"R3TR", "PROG", "ZDEMO"})
-	if err != nil || res2.Task != "TR-OTHER" {
+	res2, err := removeTransportObject(context.Background(), &sequenceOrganizer{}, entriesRequest(), "TRXK900117", TransportObjectKey{"R3TR", "PROG", "ZDEMO"})
+	if err != nil || res2.Task != "TRXK900117" {
 		t.Errorf("remove from the named task that holds it: %+v %v", res2, err)
 	}
 }

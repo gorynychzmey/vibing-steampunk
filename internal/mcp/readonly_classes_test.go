@@ -507,7 +507,7 @@ func actionCases() []actionCase {
 	obj := synthObjectURL
 	srcEdit := func(typ, name string) actionCase {
 		return actionCase{Name: "SAP edit " + typ, Action: "edit", Target: typ + " " + name,
-			Exact: true, Params: kv("source", fakeSource, "package", "$TMP", "transport", "TR-EXAMPLE", "description", "Demo")}
+			Exact: true, Params: kv("source", fakeSource, "package", "$TMP", "transport", "TRXK900104", "description", "Demo")}
 	}
 	srcRead := func(typ, name string) actionCase {
 		return actionCase{Name: "SAP read " + typ, Action: "read", Target: typ + " " + name, Exact: true, Params: kv("parent", "ZDEMO_FG")}
@@ -578,9 +578,9 @@ func actionCases() []actionCase {
 		// #242: a class include is written at its own URL, through its own
 		// branch; both must still be refused read-only and package-gated.
 		{Name: "SAP edit CLAS include=testclasses", Action: "edit", Target: "CLAS ZCL_DEMO", Exact: true,
-			Params: kv("source", fakeSource, "include", "testclasses", "transport", "TR-EXAMPLE")},
+			Params: kv("source", fakeSource, "include", "testclasses", "transport", "TRXK900104")},
 		{Name: "SAP edit UPDATE_SOURCE class include", Action: "edit", Target: "UPDATE_SOURCE", Exact: true,
-			Params: kv("object_url", synthClassURL+"/includes/testclasses", "source", fakeSource, "transport", "TR-EXAMPLE")},
+			Params: kv("object_url", synthClassURL+"/includes/testclasses", "source", fakeSource, "transport", "TRXK900104")},
 		{Name: "SAP edit MOVE", Action: "edit", Target: "MOVE", Like: "MoveObject"},
 		{Name: "SAP edit COMPARE_SOURCE", Action: "edit", Target: "COMPARE_SOURCE", Like: "CompareSource"},
 		{Name: "SAP edit RECOVER_FAILED_CREATE", Action: "edit", Target: "RECOVER_FAILED_CREATE", Like: "RecoverFailedCreate"},
@@ -689,21 +689,21 @@ func actionCases() []actionCase {
 		sys("create_transport", "CreateTransport"), sys("release_transport", "ReleaseTransport"),
 		sys("delete_transport", "DeleteTransport"), sys("get_user_transports", "GetUserTransports"),
 		sys("get_transport_info", "GetTransportInfo"), sys("execute_abap", "ExecuteABAP"),
-		{Name: "SAP system type=merge_transports", Action: "system", Exact: true, Params: kv("type", "merge_transports", "source", "TR-EXAMPLE", "target", "TR-EXAMPLE2")},
-		{Name: "SAP system type=move_transport_object", Action: "system", Exact: true, Params: kv("type", "move_transport_object", "object", "R3TR PROG ZDEMO_REPORT", "from", "TR-EXAMPLE", "to", "TR-EXAMPLE2")},
-		{Name: "SAP system type=move_object", Action: "system", Exact: true, Params: kv("type", "move_object", "object", "R3TR PROG ZDEMO_REPORT", "from", "TR-EXAMPLE", "to", "TR-EXAMPLE2")},
-		{Name: "SAP system type=copy_to_toc", Action: "system", Exact: true, Params: kv("type", "copy_to_toc", "transport", "TR-EXAMPLE", "target", "QAS")},
-		{Name: "SAP system type=transport_of_copies", Action: "system", Exact: true, Params: kv("type", "transport_of_copies", "transport", "TR-EXAMPLE", "target", "QAS")},
-		{Name: "SAP system type=add_transport_object", Action: "system", Exact: true, Params: kv("type", "add_transport_object", "object", "R3TR PROG ZDEMO_REPORT", "transport", "TR-EXAMPLE")},
-		{Name: "SAP system type=add_to_transport", Action: "system", Exact: true, Params: kv("type", "add_to_transport", "object", "R3TR PROG ZDEMO_REPORT", "transport", "TR-EXAMPLE")},
-		{Name: "SAP system type=remove_transport_object", Action: "system", Exact: true, Params: kv("type", "remove_transport_object", "object", "R3TR PROG ZDEMO_REPORT", "transport", "TR-EXAMPLE")},
-		{Name: "SAP system type=remove_from_transport", Action: "system", Exact: true, Params: kv("type", "remove_from_transport", "object", "R3TR PROG ZDEMO_REPORT", "transport", "TR-EXAMPLE")},
+		{Name: "SAP system type=merge_transports", Action: "system", Exact: true, Params: kv("type", "merge_transports", "source", "TRXK900104", "target", "TRXK900110")},
+		{Name: "SAP system type=move_transport_object", Action: "system", Exact: true, Params: kv("type", "move_transport_object", "object", "R3TR PROG ZDEMO_REPORT", "from", "TRXK900104", "to", "TRXK900110")},
+		{Name: "SAP system type=move_object", Action: "system", Exact: true, Params: kv("type", "move_object", "object", "R3TR PROG ZDEMO_REPORT", "from", "TRXK900104", "to", "TRXK900110")},
+		{Name: "SAP system type=copy_to_toc", Action: "system", Exact: true, Params: kv("type", "copy_to_toc", "transport", "TRXK900104", "target", "QAS")},
+		{Name: "SAP system type=transport_of_copies", Action: "system", Exact: true, Params: kv("type", "transport_of_copies", "transport", "TRXK900104", "target", "QAS")},
+		{Name: "SAP system type=add_transport_object", Action: "system", Exact: true, Params: kv("type", "add_transport_object", "object", "R3TR PROG ZDEMO_REPORT", "transport", "TRXK900104")},
+		{Name: "SAP system type=add_to_transport", Action: "system", Exact: true, Params: kv("type", "add_to_transport", "object", "R3TR PROG ZDEMO_REPORT", "transport", "TRXK900104")},
+		{Name: "SAP system type=remove_transport_object", Action: "system", Exact: true, Params: kv("type", "remove_transport_object", "object", "R3TR PROG ZDEMO_REPORT", "transport", "TRXK900104")},
+		{Name: "SAP system type=remove_from_transport", Action: "system", Exact: true, Params: kv("type", "remove_from_transport", "object", "R3TR PROG ZDEMO_REPORT", "transport", "TRXK900104")},
 		{Name: "SAP system type=upload_transport", Action: "system", Exact: true, Params: kv("type", "upload_transport", "cofile_path", "K900001.XYZ", "datafile_path", "R900001.XYZ")},
 		{Name: "SAP system type=upload_transport base64", Action: "system", Exact: true, Params: kv("type", "upload_transport",
 			"cofile_name", "K900001.XYZ", "cofile_base64", "VEVTVFVTRVIgSyBRQVMgMwo=", "datafile_name", "R900001.XYZ", "datafile_base64", "AAE=")},
 		{Name: "SAP system type=transport_buffer", Action: "system", Exact: true, Params: kv("type", "transport_buffer")},
-		{Name: "SAP system type=transport_status", Action: "system", Exact: true, Params: kv("type", "transport_status", "transport", "TR-EXAMPLE", "job", "12345678")},
-		{Name: "SAP system type=import_status", Action: "system", Exact: true, Params: kv("type", "import_status", "transport", "TR-EXAMPLE")},
+		{Name: "SAP system type=transport_status", Action: "system", Exact: true, Params: kv("type", "transport_status", "transport", "TRXK900104", "job", "12345678")},
+		{Name: "SAP system type=import_status", Action: "system", Exact: true, Params: kv("type", "import_status", "transport", "TRXK900104")},
 		sys("ui5_list_apps", "UI5ListApps"), sys("ui5_get_app", "UI5GetApp"), sys("ui5_get_file", "UI5GetFileContent"),
 		sys("ui5_upload_file", "UI5UploadFile"), sys("ui5_delete_file", "UI5DeleteFile"),
 		sys("ui5_create_app", "UI5CreateApp"), sys("ui5_delete_app", "UI5DeleteApp"),

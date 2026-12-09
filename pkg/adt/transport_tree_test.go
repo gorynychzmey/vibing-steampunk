@@ -21,17 +21,17 @@ const treeWithTargets = `<?xml version="1.0" encoding="utf-8"?>
   <tm:workbench tm:desc="Workbench">
     <tm:target tm:name="/ZDEMO/" tm:desc="Demo layer">
       <tm:modifiable tm:desc="Modifiable">
-        <tm:request tm:number="TR-EXAMPLE-1" tm:owner="TESTUSER" tm:desc="First"
+        <tm:request tm:number="TRXK900105" tm:owner="TESTUSER" tm:desc="First"
                     tm:type="K" tm:status="D" tm:status_text="Modifiable"
                     tm:lastchanged_timestamp="20260415195636" tm:source_client="001">
-          <tm:task tm:number="TR-EXAMPLE-2" tm:owner="TESTUSER" tm:desc="Task" tm:status="D">
+          <tm:task tm:number="TRXK900106" tm:owner="TESTUSER" tm:desc="Task" tm:status="D">
             <tm:abap_object tm:pgmid="R3TR" tm:type="CLAS" tm:name="ZCL_DEMO_ONE"
                             tm:obj_info="Class ZCL_DEMO_ONE"/>
           </tm:task>
         </tm:request>
       </tm:modifiable>
       <tm:released tm:desc="Released">
-        <tm:request tm:number="TR-EXAMPLE-9" tm:owner="TESTUSER" tm:desc="Gone"
+        <tm:request tm:number="TRXK900108" tm:owner="TESTUSER" tm:desc="Gone"
                     tm:type="K" tm:status="R"/>
       </tm:released>
     </tm:target>
@@ -39,7 +39,7 @@ const treeWithTargets = `<?xml version="1.0" encoding="utf-8"?>
   <tm:customizing tm:desc="Customizing">
     <tm:target tm:name="/ZDEMO/">
       <tm:modifiable>
-        <tm:request tm:number="TR-EXAMPLE-3" tm:owner="TESTUSER" tm:desc="Cust"
+        <tm:request tm:number="TRXK900107" tm:owner="TESTUSER" tm:desc="Cust"
                     tm:type="W" tm:status="D"/>
       </tm:modifiable>
     </tm:target>
@@ -52,12 +52,12 @@ const treeWithoutTargets = `<?xml version="1.0" encoding="utf-8"?>
 <tm:root xmlns:tm="http://www.sap.com/cts/adt/tm">
   <tm:workbench tm:desc="Workbench">
     <tm:modifiable tm:desc="Modifiable">
-      <tm:request tm:number="TR-EXAMPLE-1" tm:owner="TESTUSER" tm:desc="First"/>
+      <tm:request tm:number="TRXK900105" tm:owner="TESTUSER" tm:desc="First"/>
     </tm:modifiable>
   </tm:workbench>
   <tm:customizing>
     <tm:modifiable>
-      <tm:request tm:number="TR-EXAMPLE-3" tm:owner="TESTUSER" tm:desc="Cust"/>
+      <tm:request tm:number="TRXK900107" tm:owner="TESTUSER" tm:desc="Cust"/>
     </tm:modifiable>
   </tm:customizing>
 </tm:root>`
@@ -65,7 +65,7 @@ const treeWithoutTargets = `<?xml version="1.0" encoding="utf-8"?>
 // flatTree is the single-request document: tm:request straight under tm:root.
 const flatTree = `<?xml version="1.0" encoding="utf-8"?>
 <tm:root xmlns:tm="http://www.sap.com/cts/adt/tm">
-  <tm:request tm:number="TR-EXAMPLE-1" tm:owner="TESTUSER" tm:desc="First"
+  <tm:request tm:number="TRXK900105" tm:owner="TESTUSER" tm:desc="First"
               tm:type="K" tm:status="D" tm:status_text="Modifiable"/>
 </tm:root>`
 
@@ -77,8 +77,8 @@ func TestParseUserTransportsWithoutTargetLevel(t *testing.T) {
 	if len(result.Workbench) != 1 {
 		t.Fatalf("expected 1 workbench request from a target-less tree, got %d", len(result.Workbench))
 	}
-	if result.Workbench[0].Number != "TR-EXAMPLE-1" {
-		t.Errorf("expected TR-EXAMPLE-1, got %q", result.Workbench[0].Number)
+	if result.Workbench[0].Number != "TRXK900105" {
+		t.Errorf("expected TRXK900105, got %q", result.Workbench[0].Number)
 	}
 	if result.Workbench[0].Type != "workbench" {
 		t.Errorf("expected type 'workbench', got %q", result.Workbench[0].Type)
@@ -134,8 +134,8 @@ func TestParseTransportListNestedTree(t *testing.T) {
 		t.Fatalf("expected 2 modifiable transports from a nested tree, got %d", len(transports))
 	}
 	got := transports[0]
-	if got.Number != "TR-EXAMPLE-1" {
-		t.Errorf("expected TR-EXAMPLE-1, got %q", got.Number)
+	if got.Number != "TRXK900105" {
+		t.Errorf("expected TRXK900105, got %q", got.Number)
 	}
 	if got.Target != "/ZDEMO/" {
 		t.Errorf("expected target /ZDEMO/, got %q", got.Target)
@@ -147,8 +147,8 @@ func TestParseTransportListNestedTree(t *testing.T) {
 		t.Errorf("expected changedAt 20260415195636, got %q", got.ChangedAt)
 	}
 	for _, tr := range transports {
-		if tr.Number == "TR-EXAMPLE-9" {
-			t.Errorf("released request TR-EXAMPLE-9 leaked into the modifiable listing")
+		if tr.Number == "TRXK900108" {
+			t.Errorf("released request TRXK900108 leaked into the modifiable listing")
 		}
 	}
 }
@@ -177,7 +177,7 @@ func TestParseTransportListFlatRoot(t *testing.T) {
 	if err != nil {
 		t.Fatalf("parseTransportList: %v", err)
 	}
-	if len(transports) != 1 || transports[0].Number != "TR-EXAMPLE-1" {
+	if len(transports) != 1 || transports[0].Number != "TRXK900105" {
 		t.Fatalf("expected the flat shape to still parse, got %+v", transports)
 	}
 }
@@ -288,8 +288,8 @@ const e070Rows = `<?xml version="1.0" encoding="utf-8"?>
   <dataPreview:columns>
     <dataPreview:metadata dataPreview:name="TRKORR" dataPreview:type="C" dataPreview:length="20"/>
     <dataPreview:dataSet>
-      <dataPreview:data>TR-EXAMPLE-1</dataPreview:data>
-      <dataPreview:data>TR-EXAMPLE-3</dataPreview:data>
+      <dataPreview:data>TRXK900105</dataPreview:data>
+      <dataPreview:data>TRXK900107</dataPreview:data>
     </dataPreview:dataSet>
   </dataPreview:columns>
   <dataPreview:columns>
@@ -341,10 +341,10 @@ func TestGetUserTransportsAgreesWithListTransports(t *testing.T) {
 			"on the same connection (workbench=%d customizing=%d)",
 			total, len(list), len(user.Workbench), len(user.Customizing))
 	}
-	if len(user.Workbench) != 1 || user.Workbench[0].Number != "TR-EXAMPLE-1" {
+	if len(user.Workbench) != 1 || user.Workbench[0].Number != "TRXK900105" {
 		t.Errorf("expected the K request in workbench, got %+v", user.Workbench)
 	}
-	if len(user.Customizing) != 1 || user.Customizing[0].Number != "TR-EXAMPLE-3" {
+	if len(user.Customizing) != 1 || user.Customizing[0].Number != "TRXK900107" {
 		t.Errorf("expected the W request in customizing, got %+v", user.Customizing)
 	}
 }

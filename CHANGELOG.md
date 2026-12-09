@@ -4,6 +4,11 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+### Breaking Changes
+
+- **transport:** A transport request number is checked against `<SID>K` plus six letters or digits before any allowlist decision, on every route that names one (get, release, delete, transportable edits, `corrNr` on locks), and is escaped in the URL. A value of any other shape is refused. An `--allowed-transports` entry is a request number or a prefix of request-number characters followed by `*`; an entry of any other shape no longer matches anything.
+
 ## [2.56.0] - 2026-09-05
 ### Bug Fixes
 

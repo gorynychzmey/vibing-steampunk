@@ -17,7 +17,7 @@ const (
 // package: the lock names the request the object is recorded in.
 const testLockWithCorrNrXML = `<?xml version="1.0" encoding="UTF-8"?>
 <asx:abap xmlns:asx="http://www.sap.com/abapxml" version="1.0"><asx:values><DATA>
-<LOCK_HANDLE>HANDLE-1</LOCK_HANDLE><CORRNR>TR-EXAMPLE-2</CORRNR>
+<LOCK_HANDLE>HANDLE-1</LOCK_HANDLE><CORRNR>TRXK900106</CORRNR>
 </DATA></asx:values></asx:abap>`
 
 func testPluginOptions(pkg, transport, source string) SourceCodePluginOptions {
@@ -88,7 +88,7 @@ func TestCreateSourceCodePlugin_NoStatelessRequestBetweenLockAndPut(t *testing.T
 	}, WithAllowedPackages("Z*"), WithAllowTransportableEdits())
 
 	if _, err := client.CreateSourceCodePlugin(context.Background(),
-		testPluginOptions("ZPKG", "TR-EXAMPLE-1", "WRITE 'x'.")); err != nil {
+		testPluginOptions("ZPKG", "TRXK900105", "WRITE 'x'.")); err != nil {
 		t.Fatalf("CreateSourceCodePlugin: %v", err)
 	}
 
@@ -129,8 +129,8 @@ func TestCreateSourceCodePlugin_WriteCarriesTheLockTransport(t *testing.T) {
 	if putAt < 0 {
 		t.Fatalf("no source PUT; trace:\n%v", calls)
 	}
-	if got := calls[putAt].query.Get("corrNr"); got != "TR-EXAMPLE-2" {
-		t.Errorf("source PUT corrNr = %q, want the lock's TR-EXAMPLE-2", got)
+	if got := calls[putAt].query.Get("corrNr"); got != "TRXK900106" {
+		t.Errorf("source PUT corrNr = %q, want the lock's TRXK900106", got)
 		dumpCalls(t, calls)
 	}
 }
@@ -159,8 +159,8 @@ func TestCreateBadiImplementation_WriteCarriesTheLockTransport(t *testing.T) {
 	if putAt < 0 {
 		t.Fatalf("no PUT of the implementation; trace:\n%v", calls)
 	}
-	if got := calls[putAt].query.Get("corrNr"); got != "TR-EXAMPLE-2" {
-		t.Errorf("implementation PUT corrNr = %q, want the lock's TR-EXAMPLE-2", got)
+	if got := calls[putAt].query.Get("corrNr"); got != "TRXK900106" {
+		t.Errorf("implementation PUT corrNr = %q, want the lock's TRXK900106", got)
 		dumpCalls(t, calls)
 	}
 }
@@ -185,7 +185,7 @@ func TestCreateSourceCodePlugin_LockTransportRefusedReleasesTheLock(t *testing.T
 	}, WithTransportChoice("off"))
 
 	u, err := client.CreateSourceCodePlugin(context.Background(), testPluginOptions("ZPKG", "", "WRITE 'x'."))
-	if err == nil || !strings.Contains(err.Error(), "TR-EXAMPLE-2") {
+	if err == nil || !strings.Contains(err.Error(), "TRXK900106") {
 		t.Fatalf("expected the lock's request to be refused, got %v", err)
 	}
 	if u != testEnhoxhhURL {
@@ -209,11 +209,11 @@ func TestEnhancementCreates_LockCarriesTheCreationTransport(t *testing.T) {
 		create   func(*Client) error
 	}{
 		"source code plug-in": {testEnhoxhhURL, func(c *Client) error {
-			_, err := c.CreateSourceCodePlugin(context.Background(), testPluginOptions("ZPKG", "TR-EXAMPLE-1", "WRITE 'x'."))
+			_, err := c.CreateSourceCodePlugin(context.Background(), testPluginOptions("ZPKG", "TRXK900105", "WRITE 'x'."))
 			return err
 		}},
 		"BAdI implementation": {testEnhoxhbURL, func(c *Client) error {
-			_, err := c.CreateBadiImplementation(context.Background(), testBadiOptions("ZPKG", "TR-EXAMPLE-1"))
+			_, err := c.CreateBadiImplementation(context.Background(), testBadiOptions("ZPKG", "TRXK900105"))
 			return err
 		}},
 	} {
@@ -243,8 +243,8 @@ func TestEnhancementCreates_LockCarriesTheCreationTransport(t *testing.T) {
 		if lockAt < 0 {
 			t.Fatalf("%s: no LOCK; trace:\n%v", name, calls)
 		}
-		if got := calls[lockAt].query.Get("corrNr"); got != "TR-EXAMPLE-1" {
-			t.Errorf("%s: LOCK corrNr = %q, want the creation's TR-EXAMPLE-1", name, got)
+		if got := calls[lockAt].query.Get("corrNr"); got != "TRXK900105" {
+			t.Errorf("%s: LOCK corrNr = %q, want the creation's TRXK900105", name, got)
 			dumpCalls(t, calls)
 		}
 	}
@@ -287,7 +287,7 @@ func TestCreateBadiImplementation_LockTransportRefusedKeepsTheContainer(t *testi
 	}, WithTransportChoice("off"), WithAllowTransportableEdits(), WithAllowedTransports("OTHER*"))
 
 	u, err := client.CreateBadiImplementation(context.Background(), testBadiOptions("ZPKG", ""))
-	if err == nil || !strings.Contains(err.Error(), "TR-EXAMPLE-2") || !strings.Contains(err.Error(), "empty ENHO") {
+	if err == nil || !strings.Contains(err.Error(), "TRXK900106") || !strings.Contains(err.Error(), "empty ENHO") {
 		t.Fatalf("err = %v, want the lock's request refused and the empty ENHO named", err)
 	}
 	if u != testEnhoxhbURL {

@@ -16,19 +16,19 @@ const treeWithProjects = `<?xml version="1.0" encoding="utf-8"?>
     <tm:target tm:name="/TARGET/" tm:desc="Target group">
       <tm:project tm:projectId="PRJ1" tm:name="PROJECT_1" tm:desc="First project">
         <tm:modifiable tm:status="Modifiable">
-          <tm:request tm:number="TR-MOD-1" tm:owner="DEVELOPER" tm:desc="Modifiable one" tm:type="K" tm:status="D">
-            <tm:task tm:number="TR-MOD-1-T" tm:parent="TR-MOD-1" tm:owner="DEVELOPER" tm:desc="Task" tm:type="Development" tm:status="D">
+          <tm:request tm:number="TRXK900113" tm:owner="DEVELOPER" tm:desc="Modifiable one" tm:type="K" tm:status="D">
+            <tm:task tm:number="TRXK900114" tm:parent="TRXK900113" tm:owner="DEVELOPER" tm:desc="Task" tm:type="Development" tm:status="D">
               <tm:abap_object tm:pgmid="R3TR" tm:type="PROG" tm:name="ZPROG" tm:wbtype="PROG/P"/>
             </tm:task>
           </tm:request>
         </tm:modifiable>
         <tm:released tm:status="Released (last 2 weeks)">
-          <tm:request tm:number="TR-REL-1" tm:owner="OTHER" tm:desc="Released one" tm:type="K" tm:status="R"/>
+          <tm:request tm:number="TRXK900119" tm:owner="OTHER" tm:desc="Released one" tm:type="K" tm:status="R"/>
         </tm:released>
       </tm:project>
       <tm:project tm:projectId="Not_assigned_to_a_project" tm:name="" tm:desc="Requests not assigned to any project">
         <tm:modifiable tm:status="Modifiable">
-          <tm:request tm:number="TR-MOD-2" tm:owner="DEVELOPER" tm:desc="Modifiable two" tm:type="K" tm:status="D"/>
+          <tm:request tm:number="TRXK900115" tm:owner="DEVELOPER" tm:desc="Modifiable two" tm:type="K" tm:status="D"/>
         </tm:modifiable>
       </tm:project>
     </tm:target>
@@ -37,7 +37,7 @@ const treeWithProjects = `<?xml version="1.0" encoding="utf-8"?>
     <tm:target tm:name="/TARGET/" tm:desc="Target group">
       <tm:project tm:projectId="PRJ1" tm:name="PROJECT_1" tm:desc="First project">
         <tm:modifiable tm:status="Modifiable">
-          <tm:request tm:number="TR-CUS-1" tm:owner="OTHER" tm:desc="Customizing one" tm:type="W" tm:status="D"/>
+          <tm:request tm:number="TRXK900103" tm:owner="OTHER" tm:desc="Customizing one" tm:type="W" tm:status="D"/>
         </tm:modifiable>
       </tm:project>
     </tm:target>
@@ -126,17 +126,17 @@ func TestParseUserTransportsProjectLevel(t *testing.T) {
 	for _, r := range append(result.Workbench, result.Customizing...) {
 		byNumber[r.Number] = r
 	}
-	if got := byNumber["TR-MOD-1"]; got.Bucket != "modifiable" || got.Project != "PROJECT_1" || got.ProjectID != "PRJ1" {
-		t.Errorf("TR-MOD-1 = bucket %q project %q/%q, want modifiable PROJECT_1/PRJ1", got.Bucket, got.Project, got.ProjectID)
+	if got := byNumber["TRXK900113"]; got.Bucket != "modifiable" || got.Project != "PROJECT_1" || got.ProjectID != "PRJ1" {
+		t.Errorf("TRXK900113 = bucket %q project %q/%q, want modifiable PROJECT_1/PRJ1", got.Bucket, got.Project, got.ProjectID)
 	}
-	if got := byNumber["TR-REL-1"]; got.Bucket != "released" || got.Status != "R" {
-		t.Errorf("TR-REL-1 = bucket %q status %q, want released R", got.Bucket, got.Status)
+	if got := byNumber["TRXK900119"]; got.Bucket != "released" || got.Status != "R" {
+		t.Errorf("TRXK900119 = bucket %q status %q, want released R", got.Bucket, got.Status)
 	}
-	if got := byNumber["TR-MOD-2"]; got.Bucket != "modifiable" || got.ProjectID != "Not_assigned_to_a_project" {
-		t.Errorf("TR-MOD-2 = bucket %q projectId %q", got.Bucket, got.ProjectID)
+	if got := byNumber["TRXK900115"]; got.Bucket != "modifiable" || got.ProjectID != "Not_assigned_to_a_project" {
+		t.Errorf("TRXK900115 = bucket %q projectId %q", got.Bucket, got.ProjectID)
 	}
-	if got := byNumber["TR-MOD-1"]; len(got.Tasks) != 1 || len(got.Tasks[0].Objects) != 1 {
-		t.Errorf("TR-MOD-1 tasks/objects not carried through the project level: %+v", got.Tasks)
+	if got := byNumber["TRXK900113"]; len(got.Tasks) != 1 || len(got.Tasks[0].Objects) != 1 {
+		t.Errorf("TRXK900113 tasks/objects not carried through the project level: %+v", got.Tasks)
 	}
 }
 
@@ -294,10 +294,10 @@ func TestListTransportsKeepsReleasedRows(t *testing.T) {
 		t.Fatalf("rows = %d (%v), want 4 incl. the released one", len(rows), buckets)
 	}
 	for _, r := range rows {
-		if r.Number == "TR-REL-1" && (r.Bucket != "released" || r.StatusText != "Released") {
+		if r.Number == "TRXK900119" && (r.Bucket != "released" || r.StatusText != "Released") {
 			t.Errorf("released row not marked: %+v", r)
 		}
-		if r.Number == "TR-CUS-1" && r.Type != "W" {
+		if r.Number == "TRXK900103" && r.Type != "W" {
 			t.Errorf("customizing row type = %q, want W", r.Type)
 		}
 	}
