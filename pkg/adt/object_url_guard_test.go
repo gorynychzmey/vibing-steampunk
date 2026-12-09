@@ -335,3 +335,38 @@ func TestCheckTransportEntryPackages(t *testing.T) {
 		t.Errorf("RemoveTransportObject foreign: got %v", err)
 	}
 }
+
+// Locks a client took and never released are released when its session
+// ends; a released one is not unlocked twice.
+func TestReleaseHeldLocks(t *testing.T) {
+	ctx := context.Background()
+	srv := newPackageGateServer(t, gatePackages)
+	c := newPackageGateClient(srv)
+	if _, err := c.LockObject(ctx, urlIn, "MODIFY"); err != nil {
+		t.Fatal(err)
+	}
+	if err := c.ReleaseHeldLocks(ctx); err != nil {
+		t.Fatalf("ReleaseHeldLocks: %v", err)
+	}
+	var unlocks int
+	for _, r := range srv.requests() {
+		if strings.Contains(r, "_action=UNLOCK") && strings.Contains(r, "/zdemo_in") {
+			unlocks++
+		}
+	}
+	if unlocks != 1 {
+		t.Errorf("want one UNLOCK of the held lock, got %d: %v", unlocks, srv.requests())
+	}
+	if err := c.ReleaseHeldLocks(ctx); err != nil {
+		t.Fatal(err)
+	}
+	n := 0
+	for _, r := range srv.requests() {
+		if strings.Contains(r, "_action=UNLOCK") {
+			n++
+		}
+	}
+	if n != 1 {
+		t.Errorf("a released lock was unlocked again: %v", srv.requests())
+	}
+}

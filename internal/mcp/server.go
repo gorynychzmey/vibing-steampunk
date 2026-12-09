@@ -381,10 +381,25 @@ func (s *Server) ServeStdio() error {
 	// process until its caller times out, so the session is released here as
 	// well as on an explicit detach.
 	defer s.closeDebugSession(context.Background())
+	// Locks a caller took and never released end with the session too.
+	defer s.releaseHeldLocks()
 
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGTERM, syscall.SIGINT)
 	defer stop()
 	return s.serveStdio(ctx, os.Stdin, os.Stdout)
+}
+
+// releaseHeldLocks unlocks what the ADT client still holds, on a bounded
+// context of its own: it runs at shutdown, after the caller's is gone.
+func (s *Server) releaseHeldLocks() {
+	if s.adtClient == nil {
+		return
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	if err := s.adtClient.ReleaseHeldLocks(ctx); err != nil {
+		fmt.Fprintf(os.Stderr, "[vsp] locks left at shutdown could not all be released: %v\n", err)
+	}
 }
 
 // serveStdio serves MCP over in/out until in closes or ctx ends. Both are how
@@ -426,6 +441,7 @@ func (s *Server) ServeHTTP(addr string) error {
 	if s.adtClient != nil {
 		defer func() { _ = s.adtClient.CloseTransport() }()
 	}
+	defer s.releaseHeldLocks()
 	apiKey := strings.TrimSpace(os.Getenv("VSP_HTTP_API_KEY"))
 	if apiKey == "" && !isLoopbackAddr(addr) {
 		return fmt.Errorf("refusing to serve %s without authentication: set VSP_HTTP_API_KEY (it exposes every ADT tool under your SAP credentials)", addr)

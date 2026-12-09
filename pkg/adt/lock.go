@@ -127,7 +127,7 @@ func (c *Client) LockObject(ctx context.Context, objectURL string, accessMode st
 			objectURL, result.ModificationSupport)
 	}
 
-	c.noteLockOpened(result.LockHandle)
+	c.noteLockOpened(result.LockHandle, objectURL)
 
 	return result, nil
 }

@@ -1,6 +1,9 @@
 package adt
 
 import (
+	"context"
+	"errors"
+	"fmt"
 	"sync"
 	"time"
 )
@@ -30,11 +33,14 @@ const lockWindowMaxAge = 30 * time.Minute
 type lockWindow struct {
 	mu   sync.Mutex
 	open map[string]time.Time
+	// urls is the object each recorded handle locks, so the locks a client
+	// still holds can be released when its session ends (ReleaseHeldLocks).
+	urls map[string]string
 }
 
-// noteLockOpened records a handle as outstanding. Called after a LOCK that
-// returned a usable handle.
-func (c *Client) noteLockOpened(handle string) {
+// noteLockOpened records a handle as outstanding, with the object it locks.
+// Called after a LOCK that returned a usable handle.
+func (c *Client) noteLockOpened(handle, objectURL string) {
 	if handle == "" {
 		return
 	}
@@ -44,6 +50,12 @@ func (c *Client) noteLockOpened(handle string) {
 		c.locks.open = make(map[string]time.Time)
 	}
 	c.locks.open[handle] = time.Now()
+	if objectURL != "" {
+		if c.locks.urls == nil {
+			c.locks.urls = make(map[string]string)
+		}
+		c.locks.urls[handle] = objectURL
+	}
 }
 
 // noteLockClosed forgets a handle. Called after a successful UNLOCK, and after
@@ -56,6 +68,28 @@ func (c *Client) noteLockClosed(handle string) {
 	c.locks.mu.Lock()
 	defer c.locks.mu.Unlock()
 	delete(c.locks.open, handle)
+	delete(c.locks.urls, handle)
+}
+
+// ReleaseHeldLocks unlocks every lock this client took and has not seen
+// released: a lock left by a caller that never unlocked would otherwise
+// outlive the session and keep other users out of the object until SAP's
+// own session timeout, or SM12. It is called when a server session ends.
+// Each unlock is attempted; the errors of those that failed are returned.
+func (c *Client) ReleaseHeldLocks(ctx context.Context) error {
+	c.locks.mu.Lock()
+	held := make(map[string]string, len(c.locks.urls))
+	for h, u := range c.locks.urls {
+		held[h] = u
+	}
+	c.locks.mu.Unlock()
+	var errs []error
+	for handle, objectURL := range held {
+		if err := c.UnlockObject(ctx, objectURL, handle); err != nil {
+			errs = append(errs, fmt.Errorf("%s: %w", objectURL, err))
+		}
+	}
+	return errors.Join(errs...)
 }
 
 // lockOutstanding reports whether this client is inside a lock window, pruning
