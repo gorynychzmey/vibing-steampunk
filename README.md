@@ -2005,7 +2005,7 @@ export SAP_USER=developer
 export SAP_PASSWORD=secret
 export SAP_CLIENT=001
 export VSP_CACHE=true              # keep read answers; see "Response cache"
-export VSP_CACHE_PATH=.vsp-cache/dev.db
+export VSP_CACHE_PATH=~/.cache/vsp/responses/dev.db   # optional; this is the default location
 export VSP_CACHE_TTL=10m
 ```
 
@@ -2019,8 +2019,18 @@ dropped, all of it, on any write through the client, so an edit is never
 followed by a stale read. Queries on logs, spool and jobs are never kept.
 
 In memory by default, which is what an MCP session wants: the same class is
-read once, not on every turn. With `VSP_CACHE_PATH` (the CLI's default is
-`.vsp-cache/default.db`) it lives on SQLite and the next run starts warm:
+read once, not on every turn. The CLI keeps it on SQLite so the next run
+starts warm, in the per-user cache directory
+(`<user cache dir>/vsp/responses/<system>.db`, e.g. `~/.cache/vsp/...` on
+Linux); `VSP_CACHE_PATH` or `cache_path` names another file, and on the MCP
+side `VSP_CACHE_PATH` turns the SQLite store on. The file holds response
+bodies of what was read (source code, metadata), not session cookies, CSRF
+tokens or other headers. It and its directory are owner-only, a symbolic link
+at the path is refused, and every row is authenticated with a per-user key
+(`<user config dir>/vsp/keys/`); a row that does not verify is ignored. The
+cache key includes the logon user, and a cookie or browser logon without a
+pinned user does not use a store on disk at all. Edits always read the
+source they change from SAP, never from the cache.
 
 ```
 vsp -v slim '$ZDEMO'      # 3.7 s, 28 requests

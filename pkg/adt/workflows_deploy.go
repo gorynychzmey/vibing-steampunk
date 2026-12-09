@@ -72,6 +72,9 @@ func (c *Client) CreateFromFile(ctx context.Context, filePath, packageName, tran
 
 // createFromFile is CreateFromFile on a path ResolveLocalSourceFile accepted.
 func (c *Client) createFromFile(ctx context.Context, filePath, packageName, transport string) (result *DeployResult, err error) {
+	// Reads in a write workflow go to SAP: a cached body must never be
+	// the base of what is written back.
+	ctx = WithFreshReads(ctx)
 	if err := c.checkSafety(OpCreate, "CreateFromFile"); err != nil {
 		return nil, err
 	}
@@ -302,6 +305,9 @@ func (c *Client) UpdateFromFileWithOptions(ctx context.Context, filePath, transp
 // updateFromFile is UpdateFromFileWithOptions on a path ResolveLocalSourceFile
 // accepted.
 func (c *Client) updateFromFile(ctx context.Context, filePath, transport string, opts *DeployFromFileOptions) (result *DeployResult, err error) {
+	// Reads in a write workflow go to SAP: a cached body must never be
+	// the base of what is written back.
+	ctx = WithFreshReads(ctx)
 	if opts != nil {
 		ctx = withExpectedSourceHash(ctx, opts.ExpectedSourceHash)
 	}

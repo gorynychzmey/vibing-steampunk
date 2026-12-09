@@ -131,6 +131,9 @@ type ExecuteABAPOptions struct {
 //
 // Security: This is gated by OpWorkflow safety check.
 func (c *Client) ExecuteABAP(ctx context.Context, code string, opts *ExecuteABAPOptions) (*ExecuteABAPResult, error) {
+	// Reads in a write workflow go to SAP: a cached body must never be
+	// the base of what is written back.
+	ctx = WithFreshReads(ctx)
 	// Safety check for workflow operations
 	if err := c.checkSafety(OpWorkflow, "ExecuteABAP"); err != nil {
 		return nil, err

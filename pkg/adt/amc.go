@@ -24,6 +24,9 @@ func AMCApplicationURL(name string) string {
 // does not exist, writes its definition (the asXML document of channels and
 // authorities) and activates it.
 func (c *Client) UpsertAMCApplication(ctx context.Context, name, description, pkg, definition string) error {
+	// Reads in a write workflow go to SAP: a cached body must never be
+	// the base of what is written back.
+	ctx = WithFreshReads(ctx)
 	name = strings.ToUpper(strings.TrimSpace(name))
 	objectURL := AMCApplicationURL(name)
 	if err := c.checkSafety(OpUpdate, "UpsertAMCApplication"); err != nil {

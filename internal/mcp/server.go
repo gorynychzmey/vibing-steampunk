@@ -272,7 +272,8 @@ func NewServer(cfg *Config) *Server {
 
 	// VSP_CACHE=true keeps GET answers for VSP_CACHE_TTL (10m by default),
 	// in memory for the life of the server; VSP_CACHE_PATH puts them on
-	// SQLite instead. Any write through the client empties it.
+	// SQLite instead (bodies only, owner-only, entries authenticated; see
+	// cache.ResponseStore). Any write through the client empties it.
 	if strings.EqualFold(os.Getenv("VSP_CACHE"), "true") {
 		ttl := adt.DefaultCacheTTL
 		if raw := strings.TrimSpace(os.Getenv("VSP_CACHE_TTL")); raw != "" {

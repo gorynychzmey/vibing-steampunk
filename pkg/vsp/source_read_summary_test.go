@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"path/filepath"
 	"strings"
 	"sync"
@@ -115,7 +116,15 @@ func TestSourceReadIfNoneMatchBypassesResponseCache(t *testing.T) {
 	}))
 	t.Cleanup(sap.Close)
 	t.Setenv("VSP_CACHE", "true")
-	t.Setenv("VSP_CACHE_PATH", filepath.Join(t.TempDir(), "cache.db"))
+	// The store wants an owner-only directory, and its key lives in the
+	// user config directory; both stay inside the test's temporary tree.
+	cacheDir := filepath.Join(t.TempDir(), "cache")
+	if err := os.Mkdir(cacheDir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("HOME", t.TempDir())
+	t.Setenv("XDG_CONFIG_HOME", filepath.Join(t.TempDir(), "config"))
+	t.Setenv("VSP_CACHE_PATH", filepath.Join(cacheDir, "cache.db"))
 
 	if out := runSourceReadAt(t, sap.URL, nil); out != cliSummarySource {
 		t.Fatalf("first read: %q", out)

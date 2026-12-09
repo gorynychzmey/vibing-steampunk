@@ -255,10 +255,22 @@ func (t *Transport) Request(ctx context.Context, path string, opts *RequestOptio
 		}
 		return resp, err
 	}
+	identity := t.cacheIdentity()
+	if identity == "" {
+		// A store that outlives the process may be shared by several
+		// identities over time; without knowing who this one is, its
+		// entries must not be mixed with theirs.
+		if _, inMemory := t.cache.store.(*MemoryResponseStore); !inMemory {
+			return t.request(ctx, path, opts)
+		}
+	}
 	key, err := t.buildURL(path, opts.Query, opts.OverrideLanguage)
 	if err != nil {
 		return nil, fmt.Errorf("building URL: %w", err)
 	}
+	// The key names the identity the answer was obtained under: the URL
+	// already carries the system and client, the user is added here.
+	key = identity + "\x00" + key
 	key += "\x00" + opts.Method + "\x00" + opts.Accept + "\x00" + fmt.Sprint(opts.Headers) + "\x00" + string(opts.Body)
 	if !freshReads(ctx) {
 		if resp, ok := t.cache.get(key); ok {
@@ -270,6 +282,21 @@ func (t *Transport) Request(ctx context.Context, path string, opts *RequestOptio
 		t.cache.put(key, resp)
 	}
 	return resp, err
+}
+
+// cacheIdentity names the logon a cached answer belongs to: the user, or the
+// pinned user when the transport does not send one itself. Empty when
+// neither is known (cookie, browser or helper-command logons without a pin).
+func (t *Transport) cacheIdentity() string {
+	if u := strings.ToUpper(strings.TrimSpace(t.config.Username)); u != "" {
+		return "user:" + u
+	}
+	if t.config.Expect != nil {
+		if u := strings.ToUpper(strings.TrimSpace(t.config.Expect.User)); u != "" {
+			return "user:" + u
+		}
+	}
+	return ""
 }
 
 func (t *Transport) request(ctx context.Context, path string, opts *RequestOptions) (*Response, error) {

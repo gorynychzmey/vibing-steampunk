@@ -106,6 +106,9 @@ func (c *Client) SetFunctionModuleProcessingType(ctx context.Context, group, nam
 // Either write is optional. Doing both under one lock keeps the ENQUEUE
 // footprint to one acquire/release even for a full create-and-fill flow.
 func (c *Client) writeFunctionModule(ctx context.Context, group, name, processingType, source, transport string) (retErr error) {
+	// The metadata read below is the base of what is written back: it must
+	// come from SAP, never from the response cache.
+	ctx = WithFreshReads(ctx)
 	objectURL := GetObjectURL(ObjectTypeFunctionMod, name, group)
 
 	// Gate here, above the lock. Two reasons.

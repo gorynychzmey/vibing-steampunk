@@ -199,10 +199,8 @@ func resolveSystemParams(cmd *cobra.Command) (*systemParams, error) {
 	}
 
 	cacheEnabled := strings.EqualFold(os.Getenv("VSP_CACHE"), "true")
+	// Empty means the per-user cache directory (see buildClient).
 	cachePath := os.Getenv("VSP_CACHE_PATH")
-	if cacheEnabled && cachePath == "" {
-		cachePath = ".vsp-cache/default.db"
-	}
 
 	allowTransportableEdits, err := resolveAllowTransportableEdits(cmd, false)
 	if err != nil {
@@ -411,16 +409,31 @@ func buildClient(params *systemParams) (*adt.Client, error) {
 	// The response cache: GET answers kept for a while, dropped on any
 	// write. In memory by default; on SQLite when a path is configured, so
 	// the next CLI run starts warm.
+	//
+	// The store holds response bodies only (no session headers), owner-only,
+	// in the per-user cache directory unless cache_path names another file.
+	// A store that fails its checks is not fatal: the run keeps an in-memory
+	// cache instead.
 	if params.Cache {
 		ttl := responseCacheTTL()
-		if params.CachePath != "" {
-			store, err := cache.NewResponseStore(params.CachePath)
-			if err != nil {
-				return nil, err
+		path := params.CachePath
+		var err error
+		if path == "" {
+			name := params.Name
+			if name == "" {
+				name = "default"
 			}
-			opts = append(opts, adt.WithCacheStore(store, ttl))
-		} else {
+			path, err = cache.DefaultResponseStorePath(strings.ToLower(name))
+		}
+		var store *cache.ResponseStore
+		if err == nil {
+			store, err = cache.NewResponseStore(path)
+		}
+		if err != nil {
+			fmt.Fprintf(os.Stderr, "[cache warn] %v; keeping responses in memory for this run\n", err)
 			opts = append(opts, adt.WithCache(ttl))
+		} else {
+			opts = append(opts, adt.WithCacheStore(store, ttl))
 		}
 	}
 
