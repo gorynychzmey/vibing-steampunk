@@ -78,6 +78,13 @@ type MutationContext struct {
 // sub-checks by hand — that avoids the class of bug where one sub-check is
 // forgotten and a whole mutation path silently bypasses policy.
 func (c *Client) checkMutation(ctx context.Context, m MutationContext) error {
+	// 0. The reference must name one object plainly, whatever the policy:
+	// a dotted or encoded reference is resolved to one object here and
+	// delivered to another by the server.
+	if err := ValidateObjectURL(m.ObjectURL); err != nil {
+		return fmt.Errorf("operation '%s': %w", m.OpName, err)
+	}
+
 	// 1. Operation type check
 	if err := c.checkSafety(m.Op, m.OpName); err != nil {
 		return err

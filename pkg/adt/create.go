@@ -196,6 +196,17 @@ func (c *Client) CreateObject(ctx context.Context, opts CreateObjectOptions) err
 	}); err != nil {
 		return err
 	}
+	// A function module joins its function group and lives in the group's
+	// package, whatever package the caller named: check the group's, as the
+	// system resolves it.
+	if opts.ObjectType == ObjectTypeFunctionMod {
+		if opts.ParentName == "" {
+			return fmt.Errorf("creating function module %s: the function group is required", opts.Name)
+		}
+		if err := c.CheckObjectPackageByName(ctx, "FUGR", opts.ParentName); err != nil {
+			return err
+		}
+	}
 
 	// A transportable object with no request named: pick one the way the
 	// editor would, rather than let SAP generate a request per write.

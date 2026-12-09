@@ -40,6 +40,10 @@ func (c *Client) publishUnpublishServiceBinding(ctx context.Context, action, ser
 	if err := c.checkSafety(OpUpdate, opName); err != nil {
 		return nil, err
 	}
+	// The binding is an object in a package like any other.
+	if err := c.CheckObjectPackageByName(ctx, "SRVB", serviceName); err != nil {
+		return nil, err
+	}
 	if serviceVersion == "" {
 		serviceVersion = "0001"
 	}
@@ -50,7 +54,7 @@ func (c *Client) publishUnpublishServiceBinding(ctx context.Context, action, ser
 
 	body := fmt.Sprintf(`<adtcore:objectReferences xmlns:adtcore="http://www.sap.com/adt/core">
   <adtcore:objectReference adtcore:name="%s"/>
-</adtcore:objectReferences>`, serviceName)
+</adtcore:objectReferences>`, escapeXMLAttr(serviceName))
 
 	path := fmt.Sprintf("/sap/bc/adt/businessservices/odatav2/%s", action)
 

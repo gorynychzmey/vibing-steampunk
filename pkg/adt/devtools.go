@@ -174,15 +174,20 @@ type InactiveObjectRecord struct {
 // objectURL is the ADT URL of the object (e.g., "/sap/bc/adt/programs/programs/ZTEST")
 // objectName is the technical name (e.g., "ZTEST")
 func (c *Client) Activate(ctx context.Context, objectURL string, objectName string) (*ActivationResult, error) {
-	// Safety check
-	if err := c.checkSafety(OpActivate, "Activate"); err != nil {
+	// Safety check: the operation, the reference and the package of what is
+	// activated.
+	if err := c.checkMutation(ctx, MutationContext{
+		Op:        OpActivate,
+		OpName:    "Activate",
+		ObjectURL: objectURL,
+	}); err != nil {
 		return nil, err
 	}
 
 	body := fmt.Sprintf(`<?xml version="1.0" encoding="UTF-8"?>
 <adtcore:objectReferences xmlns:adtcore="http://www.sap.com/adt/core">
   <adtcore:objectReference adtcore:uri="%s" adtcore:name="%s"/>
-</adtcore:objectReferences>`, objectURL, objectName)
+</adtcore:objectReferences>`, escapeXMLAttr(objectURL), escapeXMLAttr(objectName))
 
 	resp, err := c.transport.Request(ctx, "/sap/bc/adt/activation?method=activate&preauditRequested=true", &RequestOptions{
 		Method:      http.MethodPost,
@@ -527,6 +532,16 @@ func (c *Client) ActivateMultiple(ctx context.Context, objects []ObjectRef) (*Ac
 	if err := c.checkSafety(OpActivate, "ActivateMultiple"); err != nil {
 		return nil, err
 	}
+	// Every object is checked before anything is sent.
+	for _, obj := range objects {
+		if err := c.checkMutation(ctx, MutationContext{
+			Op:        OpActivate,
+			OpName:    "ActivateMultiple",
+			ObjectURL: obj.URI,
+		}); err != nil {
+			return nil, err
+		}
+	}
 	if len(objects) == 0 {
 		return &ActivationResult{Success: true, Messages: []ActivationResultMessage{}, Inactive: []InactiveObject{}}, nil
 	}
@@ -539,7 +554,7 @@ func (c *Client) ActivateMultiple(ctx context.Context, objects []ObjectRef) (*Ac
 	sb.WriteString("<adtcore:objectReferences xmlns:adtcore=\"http://www.sap.com/adt/core\">\n")
 	for _, obj := range objects {
 		sb.WriteString(fmt.Sprintf("  <adtcore:objectReference adtcore:uri=\"%s\" adtcore:name=\"%s\"/>\n",
-			obj.URI, obj.Name))
+			escapeXMLAttr(obj.URI), escapeXMLAttr(obj.Name)))
 	}
 	sb.WriteString("</adtcore:objectReferences>")
 
@@ -603,6 +618,14 @@ func (c *Client) ActivatePackage(ctx context.Context, packageName string, maxObj
 	// Safety check
 	if err := c.checkSafety(OpActivate, "ActivatePackage"); err != nil {
 		return nil, err
+	}
+	// A named package is checked here; each object activated is checked
+	// again by Activate, which covers the empty name (all of the user's
+	// inactive objects).
+	if packageName != "" {
+		if err := c.checkPackageSafety(packageName); err != nil {
+			return nil, err
+		}
 	}
 
 	// Get all inactive objects

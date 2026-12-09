@@ -52,6 +52,13 @@ func (c *Client) AddTransportObjects(ctx context.Context, ws *DebugWebSocketClie
 	if err := c.config.Safety.CheckTransport(request, "AddTransportObjects", true); err != nil {
 		return nil, err
 	}
+	keys := make([]TransportObjectKey, 0, len(entries))
+	for _, e := range entries {
+		keys = append(keys, e.TransportObjectKey)
+	}
+	if err := c.CheckTransportEntryPackages(ctx, "AddTransportObjects", keys...); err != nil {
+		return nil, err
+	}
 	if ws == nil || !ws.IsConnected() {
 		return nil, fmt.Errorf("adding entries to a request needs ZADT_VSP's function bridge (a WebSocket to the system)")
 	}
@@ -226,6 +233,9 @@ func (c *Client) RemoveTransportObject(ctx context.Context, ws *DebugWebSocketCl
 		return nil, fmt.Errorf("the request to remove from is required")
 	}
 	if err := c.config.Safety.CheckTransport(request, "RemoveTransportObject", true); err != nil {
+		return nil, err
+	}
+	if err := c.CheckTransportEntryPackages(ctx, "RemoveTransportObject", key); err != nil {
 		return nil, err
 	}
 	if ws == nil || !ws.IsConnected() {

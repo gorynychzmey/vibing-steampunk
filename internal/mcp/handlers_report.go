@@ -431,13 +431,18 @@ func (s *Server) handleSetTextElements(ctx context.Context, request mcp.CallTool
 		return newToolResultError(err.Error()), nil
 	}
 
-	if errResult := s.ensureWSConnected(ctx, "SetTextElements"); errResult != nil {
-		return errResult, nil
-	}
-
 	program, _ := request.GetArguments()["program"].(string)
 	if program == "" {
 		return newToolResultError("program parameter is required"), nil
+	}
+	// The program's package is checked like any other write's, before the
+	// WebSocket connects.
+	if err := s.adtClient.CheckObjectPackageByName(ctx, "PROG", program); err != nil {
+		return newToolResultError(err.Error()), nil
+	}
+
+	if errResult := s.ensureWSConnected(ctx, "SetTextElements"); errResult != nil {
+		return errResult, nil
 	}
 
 	params := adt.SetTextElementsParams{

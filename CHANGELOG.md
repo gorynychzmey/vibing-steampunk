@@ -7,6 +7,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 ### Breaking Changes
 
+- **safety:** An object URL with a `.` or `..` segment, an empty segment, an encoded dot, percent, backslash, query or fragment is refused before any check, and no request leaves with a dot segment in its path. A namespaced name keeps its encoded slashes.
+- **safety:** `--allowed-packages` now also governs locks (READ as well as MODIFY), activation (single, multiple and by package), service binding publish/unpublish, `SET_TEXT_ELEMENTS`, and adding, moving, removing and merging transport entries. A function module is checked by the package of its function group. Locks of every mode, and unlocks, are refused when `L` is not an allowed operation.
+- **install:** `install_zadt_vsp` lets only its built-in package `$ZADT_VSP` past `--allowed-packages`; a package the caller names must already be allowed, and a wildcard is refused.
 - **transport:** A transport request number is checked against `<SID>K` plus six letters or digits before any allowlist decision, on every route that names one (get, release, delete, transportable edits, `corrNr` on locks), and is escaped in the URL. A value of any other shape is refused. An `--allowed-transports` entry is a request number or a prefix of request-number characters followed by `*`; an entry of any other shape no longer matches anything.
 
 ## [2.56.0] - 2026-09-05

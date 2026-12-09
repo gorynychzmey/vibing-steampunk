@@ -450,6 +450,11 @@ func (s *Server) handleMergeTransports(ctx context.Context, request mcp.CallTool
 	if err := s.checkTransportWrite("MergeTransports", append(sources, target)...); err != nil {
 		return newToolResultError(err.Error()), nil
 	}
+	for _, src := range sources {
+		if err := s.adtClient.CheckRequestObjectPackages(ctx, "MergeTransports", strings.ToUpper(src)); err != nil {
+			return newToolResultError(err.Error()), nil
+		}
+	}
 	if err := s.ensureDebugWSClient(ctx); err != nil {
 		return newToolResultError(fmt.Sprintf("merging requests needs ZADT_VSP's function bridge: %v", err)), nil
 	}
@@ -529,6 +534,9 @@ func (s *Server) handleMoveTransportObject(ctx context.Context, request mcp.Call
 	if err = s.checkTransportWrite("MoveTransportObject", from, to); err != nil {
 		return newToolResultError(err.Error()), nil
 	}
+	if err = s.adtClient.CheckTransportEntryPackages(ctx, "MoveTransportObject", key); err != nil {
+		return newToolResultError(err.Error()), nil
+	}
 	if err := s.ensureDebugWSClient(ctx); err != nil {
 		return newToolResultError(fmt.Sprintf("moving an object between requests needs ZADT_VSP's function bridge: %v", err)), nil
 	}
@@ -564,6 +572,11 @@ func (s *Server) handleAddTransportObjects(ctx context.Context, request mcp.Call
 	if err = s.checkTransportWrite("AddTransportObjects", transport); err != nil {
 		return newToolResultError(err.Error()), nil
 	}
+	for _, e := range entries {
+		if err = s.adtClient.CheckTransportEntryPackages(ctx, "AddTransportObjects", e.TransportObjectKey); err != nil {
+			return newToolResultError(err.Error()), nil
+		}
+	}
 	if err = s.ensureDebugWSClient(ctx); err != nil {
 		return newToolResultError(fmt.Sprintf("adding entries to a request needs ZADT_VSP's function bridge: %v", err)), nil
 	}
@@ -594,6 +607,9 @@ func (s *Server) handleRemoveTransportObject(ctx context.Context, request mcp.Ca
 		return newToolResultError(err.Error()), nil
 	}
 	if err = s.checkTransportWrite("RemoveTransportObject", transport); err != nil {
+		return newToolResultError(err.Error()), nil
+	}
+	if err = s.adtClient.CheckTransportEntryPackages(ctx, "RemoveTransportObject", key); err != nil {
 		return newToolResultError(err.Error()), nil
 	}
 	if err = s.ensureDebugWSClient(ctx); err != nil {

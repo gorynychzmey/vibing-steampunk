@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"net/url"
+	"regexp"
 	"strings"
 )
 
@@ -136,16 +137,84 @@ func normalizeObjectURLForPackageCheck(objectURL string) string {
 		normalized = strings.TrimSuffix(normalized, "/source/main")
 	}
 
-	// Strip /includes/... only for class sub-resources (e.g. /oo/classes/ZCL_FOO/includes/locals_def).
-	// Program includes use /programs/includes/NAME where /includes/ is the collection path — don't strip.
+	// An include of a class (/oo/classes/ZCL_FOO/includes/testclasses) or of
+	// a function group (/functions/groups/ZFG/includes/LZFGTOP) belongs to
+	// its parent, which is what the package lookup names. Nothing else is
+	// cut: /programs/includes/NAME is the include collection itself, and a
+	// remainder that is not one plain name is left whole, so the lookup
+	// names exactly what the request addresses (and fails closed when that
+	// is no object).
 	if idx := strings.Index(normalized, "/includes/"); idx >= 0 {
-		prefix := normalized[:idx]
-		if !strings.HasSuffix(prefix, "/programs") {
+		prefix, rest := normalized[:idx], normalized[idx+len("/includes/"):]
+		if isIncludeParent(prefix) && rest != "" && !strings.Contains(rest, "/") && !strings.Contains(rest, "%") {
 			return prefix
 		}
 	}
 
 	return normalized
+}
+
+// isIncludeParent reports whether prefix is the URL of a class or a function
+// group: <...>/oo/classes/<name> or <...>/functions/groups/<name>.
+func isIncludeParent(prefix string) bool {
+	i := strings.LastIndex(prefix, "/")
+	if i <= 0 || i == len(prefix)-1 {
+		return false
+	}
+	collection := strings.ToLower(prefix[:i])
+	return strings.HasSuffix(collection, "/oo/classes") || strings.HasSuffix(collection, "/functions/groups")
+}
+
+// ValidateObjectURL refuses an object URL that does not name one resource
+// plainly: a "." or ".." segment, an empty segment, a percent-encoded dot,
+// percent or slash that decodes into a dot segment, a backslash, or a query
+// or fragment. The package check and the request must address the same
+// object, and a reference the server would rewrite cannot promise that, so
+// it is refused rather than normalised. A namespaced name keeps its encoded
+// slashes (/oo/classes/%2fNS%2fCL_X).
+func ValidateObjectURL(objectURL string) error {
+	if objectURL == "" {
+		return nil
+	}
+	if strings.ContainsAny(objectURL, "?#\\") {
+		return fmt.Errorf("invalid object URL %q: query, fragment or backslash", objectURL)
+	}
+	lower := strings.ToLower(objectURL)
+	for _, enc := range []string{"%2e", "%25", "%5c", "%3f", "%23"} {
+		if strings.Contains(lower, enc) {
+			return fmt.Errorf("invalid object URL %q: encoded %s", objectURL, enc)
+		}
+	}
+	trimmed := strings.TrimPrefix(strings.TrimSuffix(objectURL, "/"), "/")
+	for _, seg := range strings.Split(trimmed, "/") {
+		if seg == "" {
+			return fmt.Errorf("invalid object URL %q: empty path segment", objectURL)
+		}
+	}
+	return rejectDotSegments(objectURL)
+}
+
+// rejectDotSegments refuses a URL path with a "." or ".." segment, raw or
+// after one round of percent-decoding (which also splits an encoded slash).
+func rejectDotSegments(path string) error {
+	for _, seg := range strings.Split(path, "/") {
+		if seg == "." || seg == ".." {
+			return fmt.Errorf("invalid path %q: dot segment", path)
+		}
+		decoded, err := url.PathUnescape(seg)
+		if err != nil {
+			return fmt.Errorf("invalid path %q: %w", path, err)
+		}
+		if decoded == seg {
+			continue
+		}
+		for _, part := range strings.FieldsFunc(decoded, func(r rune) bool { return r == '/' || r == '\\' }) {
+			if part == "." || part == ".." {
+				return fmt.Errorf("invalid path %q: encoded dot segment", path)
+			}
+		}
+	}
+	return nil
 }
 
 func canonicalizeObjectURL(objectURL string) string {
@@ -176,18 +245,28 @@ func objectNameFromURL(objectURL string) (string, error) {
 
 // AllowPackageTemporarily adds a package to the allowed list for the duration of
 // an install/bootstrap operation. Returns a cleanup function that removes it.
-// This is used by install tools (InstallZADTVSP, InstallAbapGit) which are
-// self-contained bootstrap operations that should not be blocked by
+// This is used by the ZADT_VSP install, a self-contained bootstrap of vsp's
+// own objects into its own package, which should not be blocked by
 // SAP_ALLOWED_PACKAGES restrictions.
-func (c *Client) AllowPackageTemporarily(pkg string) func() {
+//
+// It adds exactly one package, matched by name: a value with a wildcard or
+// any other character a package name cannot hold is refused, so it can never
+// widen the list beyond that package. Callers pass a fixed package, never one
+// a caller of theirs chose.
+func (c *Client) AllowPackageTemporarily(pkg string) (func(), error) {
+	pkg = strings.ToUpper(strings.TrimSpace(pkg))
+	if !IsPlainPackageName(pkg) {
+		return nil, fmt.Errorf("package %q is not a single package name", pkg)
+	}
+
 	// If no package restrictions are configured, nothing to do
 	if len(c.config.Safety.AllowedPackages) == 0 {
-		return func() {}
+		return func() {}, nil
 	}
 
 	// If already allowed, nothing to do
 	if c.config.Safety.IsPackageAllowed(pkg) {
-		return func() {}
+		return func() {}, nil
 	}
 
 	// Add to allowed packages
@@ -205,5 +284,15 @@ func (c *Client) AllowPackageTemporarily(pkg string) func() {
 				return
 			}
 		}
-	}
+	}, nil
+}
+
+// plainPackageName is one package: an optional leading $ or namespace, then
+// letters, digits and underscores -- no wildcard.
+var plainPackageName = regexp.MustCompile(`^(\$|/[A-Z0-9_]{1,10}/)?[A-Z0-9_]{1,30}$`)
+
+// IsPlainPackageName reports whether pkg names exactly one package (no
+// wildcard, no separator other than a namespace's slashes).
+func IsPlainPackageName(pkg string) bool {
+	return plainPackageName.MatchString(strings.ToUpper(strings.TrimSpace(pkg)))
 }
