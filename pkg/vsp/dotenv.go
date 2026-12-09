@@ -201,11 +201,15 @@ func loadEnvFile() {
 	if err != nil {
 		dir = "."
 	}
+	origin := ".env file"
+	if envFileFromStart != "" {
+		origin = "VSP_ENV_FILE " + envFileFromStart
+	}
 	envFileSource, envFileErr = envLoader{
 		dir:      dir,
 		explicit: envFileFromStart,
 		inShell:  func(k string) bool { return startEnv[k] },
-		setenv:   os.Setenv,
+		setenv:   recordingSetenv(origin, os.Setenv),
 	}.load()
 }
 

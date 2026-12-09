@@ -30,12 +30,40 @@ func init() {
 		"Pin the connection: SID[.CLIENT][/USER], e.g. A4H.001/DEVELOPER. vsp refuses to log on when the configured user or client differs, and refuses all work when the system reports another SID, client or user on the first request (also SAP_EXPECT, or \"expect\" in .vsp.json)")
 }
 
-// envSource names where an environment variable came from.
+// envOrigin records where a variable was set after start-up: by the
+// environment-file loader (recordingSetenv) or by a program that embeds vsp
+// (SetEnvOrigin). Keys as envKey spells them.
+var envOrigin = map[string]string{}
+
+// SetEnvOrigin names the source of an environment variable a program
+// embedding vsp sets before vsp.Run, for the start-up line ("SAP_USER
+// (--profile d01, ~/.vsp.json)"). Without it such a variable is reported as
+// coming from the process environment.
+func SetEnvOrigin(key, origin string) { envOrigin[envKey(key)] = origin }
+
+// recordingSetenv wraps setenv so that every variable it sets is attributed
+// to origin.
+func recordingSetenv(origin string, setenv func(k, v string) error) func(k, v string) error {
+	return func(k, v string) error {
+		err := setenv(k, v)
+		if err == nil {
+			envOrigin[envKey(k)] = origin
+		}
+		return err
+	}
+}
+
+// envSource names where an environment variable came from. Only what the
+// environment-file loader set is attributed to a file; anything else that
+// was not there at start-up was set in-process, by an embedding program.
 func envSource(key string) string {
+	if o, ok := envOrigin[envKey(key)]; ok {
+		return key + " (" + o + ")"
+	}
 	if shellEnv[key] {
 		return key + " (shell environment)"
 	}
-	return key + " (.env file)"
+	return key + " (process environment)"
 }
 
 // pinSpec is a pin as written, with where it was written.
