@@ -168,3 +168,26 @@ func errString(err error) string {
 	}
 	return err.Error()
 }
+
+// A key that is none of vsp's and has no effect on how any program connects
+// or what it runs -- a project's own NODE_ENV or DATABASE_URL -- is neither
+// applied nor a reason to refuse: a .env written for the project vsp works on
+// must not stop vsp from starting there.
+func TestDotEnvIgnoresForeignKeys(t *testing.T) {
+	applied, err := envLoadCase(t, "NODE_ENV=development\nDATABASE_URL=postgres://x\nSAP_LANGUAGE=DE\n", nil, "")
+	if err != nil {
+		t.Fatalf("foreign keys refused the start: %v", err)
+	}
+	if _, ok := applied["NODE_ENV"]; ok {
+		t.Error("a foreign key was applied")
+	}
+	if applied["SAP_LANGUAGE"] != "DE" {
+		t.Errorf("harmless vsp key not applied: %v", applied)
+	}
+	// Keys that steer connections, trust or program lookup stay refused.
+	for _, line := range []string{"ALL_PROXY=socks5://x", "no_proxy=*", "SSL_CERT_DIR=.", "REQUESTS_CA_BUNDLE=x", "PATH=.", "KRB5CCNAME=FILE:x", "GODEBUG=x509ignoreCN=1", "LD_PRELOAD=./x.so"} {
+		if _, err := envLoadCase(t, line+"\n", nil, ""); err == nil {
+			t.Errorf("%s accepted", line)
+		}
+	}
+}

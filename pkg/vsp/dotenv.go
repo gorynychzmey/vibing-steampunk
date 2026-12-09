@@ -10,8 +10,11 @@ package vsp
 //     operator chose. It is loaded whole, and ./.env is not read.
 //   - Without it, ./.env may only set the keys in dotenvAllowed: settings that
 //     change nothing about where vsp connects, with which credentials, through
-//     what, or what it runs. Any other key refuses the start, naming the key
-//     and the file, and nothing of the file is applied.
+//     what, or what it runs. A key that is vsp's (SAP_*, VSP_*) or steers how
+//     a program connects, whom it trusts or what it runs (proxies, CA
+//     bundles, HOME, PATH, Kerberos, loader variables) refuses the start,
+//     naming the key and the file, and nothing of the file is applied. Any
+//     other key belongs to the project and is ignored: never applied.
 //
 // Neither replaces a variable the environment already has.
 
@@ -30,6 +33,26 @@ import (
 
 	"github.com/oisee/vibing-steampunk/internal/mcp"
 )
+
+// dotenvConsequential reports whether an upper-cased key, set from a project
+// .env, could change where vsp connects, whom it trusts, which files it reads
+// as its own, or what it runs.
+func dotenvConsequential(k string) bool {
+	for _, p := range []string{"SAP_", "VSP_", "SSL_", "KRB5", "LD_", "DYLD_", "GO", "XDG_", "OPENSSL_"} {
+		if strings.HasPrefix(k, p) {
+			return true
+		}
+	}
+	if strings.HasSuffix(k, "_PROXY") || strings.HasSuffix(k, "_CA_BUNDLE") || strings.HasSuffix(k, "_CA_CERTS") {
+		return true
+	}
+	switch k {
+	case "HOME", "USERPROFILE", "HOMEDRIVE", "HOMEPATH", "PATH", "PATHEXT", "TMPDIR", "TEMP", "TMP",
+		"APPDATA", "LOCALAPPDATA", "SYSTEMROOT", "COMSPEC", "SHELL", "BROWSER":
+		return true
+	}
+	return false
+}
 
 // dotenvAllowed are the keys a working-directory .env may set, upper-cased.
 var dotenvAllowed = map[string]bool{
@@ -115,17 +138,24 @@ func (l envLoader) load() (string, error) {
 		return "", fmt.Errorf("%s: %w", path, err)
 	}
 	var refused []string
-	for k := range vals {
+	allowed := map[string]string{}
+	for k, v := range vals {
 		if l.inShell(envKey(k)) {
 			continue // the environment's own value stands
 		}
 		// Upper-cased whatever the platform: a lower-case https_proxy is read
 		// as a proxy too, and on Windows Sap_Credential_Cmd is
 		// SAP_CREDENTIAL_CMD.
-		if !dotenvAllowed[strings.ToUpper(k)] {
+		switch upper := strings.ToUpper(k); {
+		case dotenvAllowed[upper]:
+			allowed[k] = v
+		case dotenvConsequential(upper):
 			refused = append(refused, k)
 		}
+		// Any other key belongs to the project (NODE_ENV, DATABASE_URL):
+		// it is not applied, and not a reason to refuse the start.
 	}
+	vals = allowed
 	if len(refused) > 0 {
 		sort.Strings(refused)
 		return "", fmt.Errorf("%s: %s refused from a .env file in the working directory: a project file may only set %s. "+

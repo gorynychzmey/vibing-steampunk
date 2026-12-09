@@ -204,7 +204,14 @@ func (c *SystemsConfig) checkTransportCmd(name string, sys *SystemConfig) error 
 func (c *SystemsConfig) Source() string { return c.source }
 
 // ConfigPaths returns the list of paths to search for systems config.
+//
+// VSP_SYSTEMS_FILE, when set, names the one file to read, so a .vsp.json in
+// the working directory cannot shadow the operator's systems (vspx sets it
+// under --profile). A project .env cannot set it.
 func ConfigPaths() []string {
+	if named := os.Getenv("VSP_SYSTEMS_FILE"); named != "" {
+		return []string{named}
+	}
 	paths := []string{
 		".vsp.json",         // Current directory (preferred)
 		".vsp/systems.json", // Current directory .vsp folder
@@ -223,6 +230,13 @@ func ConfigPaths() []string {
 
 // LoadSystems loads systems configuration from the first found config file.
 func LoadSystems() (*SystemsConfig, string, error) {
+	if named := os.Getenv("VSP_SYSTEMS_FILE"); named != "" {
+		cfg, err := LoadSystemsFromFile(named)
+		if err != nil {
+			return nil, named, fmt.Errorf("VSP_SYSTEMS_FILE: %w", err)
+		}
+		return cfg, named, nil
+	}
 	for _, path := range ConfigPaths() {
 		if _, err := os.Stat(path); err == nil {
 			cfg, err := LoadSystemsFromFile(path)
