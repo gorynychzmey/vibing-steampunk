@@ -23,6 +23,11 @@ import (
 // SAP_TRANSPORT_CMD is taken from the real environment only.
 var transportCmdShellEnv, transportCmdInShellEnv = os.LookupEnv("SAP_TRANSPORT_CMD")
 
+// startupEnviron is the environment before init loads ./.env (package
+// variables are set before any init runs). A transport command starts from
+// it: a project's .env must not reach the helper, e.g. with LD_PRELOAD.
+var startupEnviron = os.Environ()
+
 // transportCmdErr is why the transport command could not be resolved;
 // resolveConfig has no error return, so the first auth step reports it.
 var transportCmdErr error
@@ -90,8 +95,9 @@ func transportCmdConflicts(cmd *cobra.Command) error {
 		found = append(found, "user/password")
 	}
 	flagOrEnv := func(flag, key string) bool {
-		if f := cmd.Flags().Lookup(flag); f != nil && f.Changed && f.Value.String() != "" && f.Value.String() != "false" {
-			return true
+		if f := cmd.Flags().Lookup(flag); f != nil && f.Changed {
+			// Given on the command line, the flag decides, false included.
+			return f.Value.String() != "" && f.Value.String() != "false"
 		}
 		v := strings.TrimSpace(viper.GetString(key))
 		return v != "" && !strings.EqualFold(v, "false")

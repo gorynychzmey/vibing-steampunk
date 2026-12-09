@@ -38,8 +38,8 @@ func TestRFCCLIPinRefusesBeforeTheGateway(t *testing.T) {
 		}
 		_ = rfcInfoCmd.InheritedFlags() // as Execute would: the parent's flags reach the command
 		err := rfcInfoCmd.RunE(rfcInfoCmd, nil)
-		if !adt.IsIdentityMismatch(err) || !strings.Contains(err.Error(), "OTHERUSER") {
-			t.Fatalf("want an identity refusal naming the override, got %v", err)
+		if err == nil || !strings.Contains(err.Error(), "--rfc-user is not accepted") {
+			t.Fatalf("want --rfc-user refused, got %v", err)
 		}
 		if n := dials(); n != 0 {
 			t.Errorf("the gateway was dialled %d time(s)", n)

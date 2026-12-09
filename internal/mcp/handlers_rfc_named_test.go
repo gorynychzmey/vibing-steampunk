@@ -41,6 +41,7 @@ func TestRFCNamedSystemMismatch_RefusedBeforeTheGateway(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Chdir(dir)
+	trustDir(t, dir)
 	s := &Server{config: &Config{BaseURL: "https://sap.example:44300", Client: "100", Username: "U", Password: "p", SystemName: "other"}}
 
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
@@ -62,6 +63,7 @@ func TestRFCDestination_AURLlessNamedSystemStillApplies(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Chdir(dir)
+	trustDir(t, dir)
 	s := &Server{config: &Config{BaseURL: "https://sap.example:44300", Client: "100", Username: "U", Password: "p", SystemName: "gw"}}
 
 	dest, err := s.rfcDestination(map[string]any{})

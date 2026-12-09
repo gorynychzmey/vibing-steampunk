@@ -282,6 +282,7 @@ func createADTClient() *adt.Client {
 	opts := []adt.Option{
 		adt.WithClient(cfg.Client),
 		adt.WithLanguage(cfg.Language),
+		adt.WithSafety(cfg.Restrictions().Safety()),
 	}
 
 	if cfg.InsecureSkipVerify {

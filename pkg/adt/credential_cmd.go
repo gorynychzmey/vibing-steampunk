@@ -7,6 +7,7 @@ import (
 	"io"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"strings"
 	"time"
 )
@@ -32,6 +33,11 @@ func RunCredentialCmd(ctx context.Context, args []string, verbose bool) (usernam
 	if len(args) == 0 {
 		return "", "", fmt.Errorf("credential-cmd: empty command")
 	}
+	// A bare or relative name resolves against PATH or the working
+	// directory, either of which a project can plant a program in.
+	if !filepath.IsAbs(args[0]) {
+		return "", "", fmt.Errorf("credential-cmd: the program must be an absolute path, got %q", args[0])
+	}
 
 	// Apply timeout to the context.
 	ctx, cancel := context.WithTimeout(ctx, credentialCmdTimeout)
@@ -40,6 +46,9 @@ func RunCredentialCmd(ctx context.Context, args []string, verbose bool) (usernam
 	cmd := exec.CommandContext(ctx, args[0], args[1:]...)
 	cmd.Stderr = io.Discard // Discard stderr — may contain secrets.
 	cmd.Stdin = nil         // No stdin — non-interactive.
+	// A minimal environment: the helper must not receive the passwords this
+	// process holds (SAP_PASSWORD, VSP_<SYSTEM>_PASSWORD, ...).
+	cmd.Env = HelperEnv()
 
 	if verbose {
 		fmt.Fprintf(os.Stderr, "[CREDENTIAL-CMD] Executing: %s (%d args)\n", args[0], len(args)-1)

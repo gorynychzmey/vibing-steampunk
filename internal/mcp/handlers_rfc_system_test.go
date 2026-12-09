@@ -29,6 +29,7 @@ func serverFor(t *testing.T, url, client, name string) *Server {
 		t.Fatal(err)
 	}
 	t.Chdir(dir)
+	trustDir(t, dir)
 	t.Setenv("SAP_USER", "TESTUSER")
 	t.Setenv("SAP_PASSWORD", "test-secret")
 	return &Server{config: &Config{BaseURL: url, Client: client, Username: "TESTUSER", Password: "test-secret", SystemName: name}}
@@ -149,6 +150,7 @@ func TestRFCDestination_AURLlessDefaultStillApplies(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Chdir(dir)
+	trustDir(t, dir)
 	s := &Server{config: &Config{BaseURL: "https://sap.example:44300", Client: "100", Username: "TESTUSER", Password: "test-secret"}}
 
 	dest, err := s.rfcDestination(map[string]any{})

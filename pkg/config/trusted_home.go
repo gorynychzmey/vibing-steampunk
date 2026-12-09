@@ -59,6 +59,12 @@ func currentTrustedHome() string {
 	return trustedHome
 }
 
+// HomeConfigProblem says why path is not the user's own systems file in the
+// home directory (see checkTrustedHomeConfig), or nil when it is.
+func HomeConfigProblem(path string) error {
+	return checkTrustedHomeConfig(path)
+}
+
 // IsHomeConfigPath reports whether path is one of the user's own systems
 // files, ~/.vsp.json or ~/.vsp/systems.json, judged by the home directory the
 // process started with (see checkTrustedHomeConfig for the full rule).

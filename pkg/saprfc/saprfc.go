@@ -75,7 +75,6 @@ type Input struct {
 	HostFlag  string
 	SysnrFlag string
 	PortFlag  int
-	UserFlag  string
 
 	// Expect is carried into Params.Expect.
 	Expect *adt.IdentityPin
@@ -122,10 +121,11 @@ func Resolve(in Input) (Params, error) {
 	}
 
 	lang := strings.ToUpper(firstNonEmpty(in.Language, "EN"))
-	// RFC logon may differ from the ADT logon: an explicit flag wins, then the
-	// system's rfc_user/rfc_password (which already fall back to SAP_USER/
-	// SAP_PASSWORD), then the ADT credentials for the same system.
-	user := firstNonEmpty(in.UserFlag, in.RFCUser, in.User)
+	// RFC logon may differ from the ADT logon: the system's rfc_user/
+	// rfc_password (which already fall back to SAP_USER/SAP_PASSWORD), then the
+	// ADT credentials for the same system. There is no per-command account:
+	// a name chosen by the caller would be sent with the configured secret.
+	user := firstNonEmpty(in.RFCUser, in.User)
 	password := firstNonEmpty(in.RFCPassword, in.Password)
 	if user == "" || password == "" {
 		return Params{}, fmt.Errorf("no RFC credentials: set rfc_user/rfc_password in .vsp.json, SAP_USER/SAP_PASSWORD, or the system's user/password")
@@ -153,7 +153,7 @@ func Open(ctx context.Context, p Params) (*rfc.Client, error) {
 // long as it waits, and the client must not give up before the server does.
 func OpenWithTimeout(ctx context.Context, p Params, timeout time.Duration) (*rfc.Client, error) {
 	// The identity pin, before dialling: an RFC user or client that is not
-	// the pinned one (an rfc_user, --rfc-user or a per-call user) never logs on.
+	// the pinned one (an rfc_user, or the system's own user) never logs on.
 	if p.Expect != nil {
 		if err := p.Expect.CheckConfigured(p.User, p.Client); err != nil {
 			return nil, fmt.Errorf("RFC logon: %w", err)

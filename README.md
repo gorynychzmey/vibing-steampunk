@@ -1827,6 +1827,20 @@ Configure multiple SAP systems in `.vsp.json`:
 - Or use cookie authentication: `cookie_file` or `cookie_string`
 - Or let the browser do it: `"auth": "sso"` — see [Browser SSO](#browser-sso-entra-saml-kerberos)
 
+**Restrictions per system:** `read_only`, `block_free_sql`, `allowed_ops`,
+`disallowed_ops`, `allowed_packages`, `transport_read_only` and
+`allowed_transports` hold on every path that uses the system: the MCP server
+started with `-s`/`SAP_SYSTEM`, every CLI subcommand, the RFC tunnel and the raw
+`vsp adt request`. The `SAP_*` variables of the same names add to them. A raw
+request that is not GET, HEAD or OPTIONS (`vsp adt request`, `vsp rfc adt`)
+names a path, not an object, so it is refused on a system with any of these
+restrictions. A key vsp does not know in a system entry is an error, not
+ignored: a misspelt restriction would otherwise not hold, and a systems file
+that cannot be loaded stops vsp rather than being skipped. Extension settings
+go under `"extensions"`. An RFC gateway named by a `.vsp.json` outside the
+home directory is used only with the `rfc_user`/`rfc_password` of the same
+entry, never with the server's logon or a password from the environment.
+
 **Config Locations** (searched in order):
 1. `.vsp.json` (current directory)
 2. `.vsp/systems.json`
@@ -2057,7 +2071,7 @@ A pin turns a connection that lands in the wrong place into a clear refusal:
 - **After a re-authentication** (SSO refresh, reloaded cookie file), the new
   session is checked again before the work that triggered it is retried.
 - **Classic RFC and the ZADT_VSP WebSocket** follow the same pin. An RFC user
-  that contradicts it (`rfc_user`, `--rfc-user` or a per-call `user`) never
+  that contradicts it (`rfc_user`, or the system's own user) never
   dials the gateway. After RFC logon, `RFC_SYSTEM_INFO` must report the pinned
   SID before any other call. A WebSocket opens only once the pin is confirmed,
   and with the session that was verified. Under a pin, a 401 on the WebSocket
@@ -2076,13 +2090,33 @@ The MCP server takes its logon from flags and `SAP_*` only, not from
 from SAP_USER (shell environment)`), and `vsp config show` lists the sources
 for the server and for CLI subcommands.
 
-### .env File
+### Environment File
 ```bash
-# .env (auto-loaded from current directory)
+# sap.env, loaded with VSP_ENV_FILE=/path/to/sap.env
 SAP_URL=https://host:44300
 SAP_USER=developer
 SAP_PASSWORD=secret
 ```
+
+A file named with `VSP_ENV_FILE` (in the environment vsp starts with) is loaded
+whole; a variable the environment already has keeps its value. Without it, a
+`.env` in the working directory is read too, but it may only set settings that
+change nothing about where vsp connects, with which credentials, through what,
+or what it runs: `SAP_LANGUAGE`, `SAP_MODE`, `SAP_VERBOSE`,
+`SAP_DISABLED_GROUPS`, `SAP_TERMINAL_ID`, `SAP_KEEPALIVE`, `SAP_CALL_TIMEOUT`
+and the restrictions (`SAP_READ_ONLY`, `SAP_BLOCK_FREE_SQL`, `SAP_ALLOWED_OPS`,
+`SAP_DISALLOWED_OPS`, `SAP_ALLOWED_PACKAGES`, `SAP_TRANSPORT_READ_ONLY`,
+`SAP_ALLOWED_TRANSPORTS`). Any other key refuses the start, naming the key and
+the file: a repository you cloned must not be able to name a program for vsp
+to run, a proxy for its logon, or turn certificate checks off. The MCP
+server's start-up log names the effective proxy, whether certificates are
+verified, and the files its settings came from.
+
+Programs vsp starts for a logon (`--credential-cmd`, `--browser-exec`, the SSO
+helper) must be named by an absolute path, and run with a minimal environment
+that carries none of the passwords vsp holds; `VSP_HELPER_ENV=NAME,...` passes
+further variables a helper needs. The SSO helper is never taken from the
+working directory.
 
 | Flag | Env Variable | Description |
 |------|--------------|-------------|
@@ -2168,7 +2202,7 @@ vsp includes a built-in LSP server that gives Claude Code **automatic** error de
 }
 ```
 
-SAP credentials are resolved from environment variables or `.env` file — same as MCP mode.
+SAP credentials are resolved from environment variables or the environment file — same as MCP mode.
 
 **Supported LSP features:**
 

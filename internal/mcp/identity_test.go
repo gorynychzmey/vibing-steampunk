@@ -5,6 +5,8 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"strings"
 	"sync"
 	"testing"
@@ -112,9 +114,10 @@ func TestDebugSessionTransportCarriesThePin(t *testing.T) {
 	}
 }
 
-// An RFC call that names another logon user than the pin's is refused before
-// the gateway is dialled, even when the server's own ADT logon matches.
-func TestRFCUserOverrideContradictingThePinIsRefused(t *testing.T) {
+// An RFC call that names another logon user is refused before anything is
+// sent: the account is the configured one, and a name chosen per call would
+// carry the configured secret.
+func TestRFCUserOverrideIsRefusedUnsent(t *testing.T) {
 	dir := t.TempDir()
 	t.Chdir(dir)
 	t.Setenv("HOME", dir)
@@ -127,10 +130,42 @@ func TestRFCUserOverrideContradictingThePinIsRefused(t *testing.T) {
 		t.Fatalf("got %T", raw)
 	}
 	result, _ := resp.Result.(*mcp.CallToolResult)
-	if result == nil || !result.IsError || !strings.Contains(resultText(result), "configured to log on as OTHERUSER") {
-		t.Errorf("the RFC override was not refused by the pin:\n%s", resultText(result))
+	if result == nil || !result.IsError || !strings.Contains(resultText(result), "params.user is not accepted") {
+		t.Errorf("the RFC user override was not refused:\n%s", resultText(result))
 	}
-	if got := seen(); len(got) != 1 {
-		t.Errorf("only the ADT preflight may be sent; saw %v", got)
+	if got := seen(); len(got) > 1 {
+		t.Errorf("at most the ADT preflight may be sent; saw %v", got)
+	}
+}
+
+// A configured RFC user that contradicts the pin is refused before the
+// gateway is dialled, even when the server's own ADT logon matches.
+func TestRFCConfiguredUserContradictingThePinIsRefused(t *testing.T) {
+	dir := t.TempDir()
+	t.Chdir(dir)
+	t.Setenv("HOME", dir)
+	sap, seen := identityFake(t, "A4H", "001", "DEVELOPER")
+	port, dials := fakeGateway(t)
+	cfg := fmt.Sprintf(`{"systems": {"own": {"url": %q, "client": "001",
+	  "rfc_host": "127.0.0.1", "rfc_sysnr": "00", "rfc_port": %d, "rfc_user": "OTHERUSER", "rfc_password": "x"}}}`, sap.URL, port)
+	if err := os.WriteFile(filepath.Join(dir, ".vsp.json"), []byte(cfg), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	s := pinnedServer(t, sap.URL, "A4H.001/DEVELOPER")
+	raw := s.mcpServer.HandleMessage(context.Background(), []byte(`{"jsonrpc":"2.0","id":1,"method":"tools/call",
+		"params":{"name":"SAP","arguments":{"action":"rfc","params":{"op":"ping"}}}}`))
+	resp, ok := raw.(mcp.JSONRPCResponse)
+	if !ok {
+		t.Fatalf("got %T", raw)
+	}
+	result, _ := resp.Result.(*mcp.CallToolResult)
+	if result == nil || !result.IsError || !strings.Contains(resultText(result), "configured to log on as OTHERUSER") {
+		t.Errorf("the configured RFC user was not refused by the pin:\n%s", resultText(result))
+	}
+	if n := dials(); n != 0 {
+		t.Errorf("the gateway was dialled %d time(s)", n)
+	}
+	if got := seen(); len(got) > 1 {
+		t.Errorf("at most the ADT preflight may be sent; saw %v", got)
 	}
 }

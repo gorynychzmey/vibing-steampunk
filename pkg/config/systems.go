@@ -6,6 +6,8 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"reflect"
+	"sort"
 	"strings"
 )
 
@@ -62,21 +64,16 @@ type SystemConfig struct {
 	// a project file must not be able to make vsp run a program.
 	TransportCmd []string `json:"transport_cmd,omitempty"`
 
-	// Optional safety settings per system
-	ReadOnly        bool     `json:"read_only,omitempty"`
-	AllowedPackages []string `json:"allowed_packages,omitempty"`
+	// Restrictions are this system's safety settings (read_only,
+	// allowed_ops, disallowed_ops, allowed_packages, the transport settings,
+	// block_free_sql). Every entry point builds its safety from them.
+	Restrictions
 
-	// Transport safety, per system. These exist here and not only as server
-	// flags because the command line has no other way to reach them: the flags
-	// belong to the root command, which is the MCP server, so a subcommand that
-	// tried to pass one was told the flag does not exist. Without these fields
-	// `vsp transport list` could never succeed, whatever the caller typed.
-	EnableTransports        bool     `json:"enable_transports,omitempty"`
-	TransportReadOnly       bool     `json:"transport_read_only,omitempty"`
-	AllowedTransports       []string `json:"allowed_transports,omitempty"`
-	AllowTransportableEdits bool     `json:"allow_transportable_edits,omitempty"`
-	TransportChoice         string   `json:"transport_choice,omitempty"` // auto (default) or off
-	BlockFreeSQL            bool     `json:"block_free_sql,omitempty"`
+	// SysID and Mode are read by front ends that start the server from a
+	// system entry (the SAP system ID and the tool mode). They are known keys
+	// so that a strict load does not refuse them.
+	SysID string `json:"sysid,omitempty"`
+	Mode  string `json:"mode,omitempty"`
 
 	// The CTS project and transport target a request vsp creates is filed
 	// under, for systems that organise their requests in projects.
@@ -185,6 +182,13 @@ func (c *SystemsConfig) checkTransportCmd(name string, sys *SystemConfig) error 
 			return fmt.Errorf("system '%s': transport_cmd must be a list of non-empty strings", name)
 		}
 	}
+	// The file is trusted, but the working directory is not, and a program
+	// that is not an absolute path is looked up there: "./helper" directly, a
+	// bare name through a relative PATH entry or GODEBUG=execerrdot=0 from a
+	// project .env. Only an absolute path names one program.
+	if prog := sys.TransportCmd[0]; !filepath.IsAbs(prog) {
+		return fmt.Errorf("system '%s': transport_cmd must start with the absolute path of the program, not %q, which would be looked up from the working directory or PATH", name, prog)
+	}
 	if sys.User != "" || sys.Password != "" || sys.CookieFile != "" || sys.CookieString != "" || sys.UsesSSO() {
 		return fmt.Errorf("system '%s': transport_cmd carries its own authentication; remove user/password/cookies", name)
 	}
@@ -236,6 +240,9 @@ func LoadSystemsFromFile(path string) (*SystemsConfig, error) {
 	var cfg SystemsConfig
 	if err := json.Unmarshal(data, &cfg); err != nil {
 		return nil, fmt.Errorf("failed to parse config file: %w", err)
+	}
+	if err := checkSystemKeys(data); err != nil {
+		return nil, fmt.Errorf("%s: %w", path, err)
 	}
 	if abs, err := filepath.Abs(path); err == nil {
 		cfg.source = abs
@@ -357,12 +364,14 @@ func ExampleConfig() string {
 				Insecure: true,
 			},
 			"prod": {
-				URL:             "https://prod.example.com:44300",
-				User:            "READONLY_USER",
-				Client:          "100",
-				Expect:          "PRD.100/READONLY_USER",
-				ReadOnly:        true,
-				AllowedPackages: []string{"Z*", "Y*"},
+				URL:    "https://prod.example.com:44300",
+				User:   "READONLY_USER",
+				Client: "100",
+				Expect: "PRD.100/READONLY_USER",
+				Restrictions: Restrictions{
+					ReadOnly:        true,
+					AllowedPackages: []string{"Z*", "Y*"},
+				},
 			},
 			"sso": {
 				URL:    "https://sso.example.com",
@@ -435,4 +444,57 @@ func DefaultDisabledTools() []string {
 		// UI5 write operations - need alternate API
 		"UI5CreateApp", "UI5DeleteApp", "UI5DeleteFile", "UI5UploadFile",
 	}
+}
+
+// knownSystemKeys are the JSON keys of a system entry, from SystemConfig and
+// the structs it embeds.
+var knownSystemKeys = func() map[string]bool {
+	keys := map[string]bool{}
+	var walk func(t reflect.Type)
+	walk = func(t reflect.Type) {
+		for i := 0; i < t.NumField(); i++ {
+			f := t.Field(i)
+			tag := f.Tag.Get("json")
+			if f.Anonymous && tag == "" {
+				walk(f.Type)
+				continue
+			}
+			if name, _, _ := strings.Cut(tag, ","); name != "" && name != "-" {
+				keys[name] = true
+			}
+		}
+	}
+	walk(reflect.TypeOf(SystemConfig{}))
+	return keys
+}()
+
+// checkSystemKeys refuses a system entry with a key vsp does not know. A
+// misspelt restriction (or one a newer version understands) would otherwise
+// be silently absent, and the system would be less restricted than its file
+// says. Keys of an extension belong under "extensions".
+func checkSystemKeys(data []byte) error {
+	var raw struct {
+		Systems map[string]map[string]json.RawMessage `json:"systems"`
+	}
+	if err := json.Unmarshal(data, &raw); err != nil {
+		return err
+	}
+	names := make([]string, 0, len(raw.Systems))
+	for name := range raw.Systems {
+		names = append(names, name)
+	}
+	sort.Strings(names)
+	for _, name := range names {
+		var unknown []string
+		for key := range raw.Systems[name] {
+			if !knownSystemKeys[key] {
+				unknown = append(unknown, key)
+			}
+		}
+		if len(unknown) > 0 {
+			sort.Strings(unknown)
+			return fmt.Errorf("system '%s': unknown key %q: refused rather than ignored, because a key vsp does not apply may be a restriction the file expects to hold (extension settings go under \"extensions\")", name, strings.Join(unknown, `", "`))
+		}
+	}
+	return nil
 }

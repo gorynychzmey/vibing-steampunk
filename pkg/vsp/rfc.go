@@ -25,7 +25,7 @@ uses for ADT. The gateway host defaults to the system URL's host and the port to
 with rfc_host / rfc_sysnr / rfc_port in .vsp.json.
 
 RFC logon uses rfc_user/rfc_password (which fall back to SAP_USER/SAP_PASSWORD),
-otherwise the system's own user/password.`,
+otherwise the system's own user/password. The account cannot be chosen per command.`,
 }
 
 var rfcInfoCmd = &cobra.Command{
@@ -133,8 +133,10 @@ piped or redirected as it stands.
   vsp rfc adt GET /sap/bc/adt/programs/programs/RSUSR000/source/main -H Accept=text/plain
 
 No CSRF token is fetched and no session is kept, so this is a read-only door:
-use ADT over HTTP for stateful, token-protected flows. On a read-only system
-(read_only in .vsp.json, or SAP_READ_ONLY) only GET, HEAD and OPTIONS are sent.`,
+use ADT over HTTP for stateful, token-protected flows. On a system with any
+restriction (read_only, allowed_ops, disallowed_ops, allowed_packages, the
+transport settings; in .vsp.json or SAP_*) only GET, HEAD and OPTIONS are sent:
+a request names a path, not an object, so the restrictions cannot be checked.`,
 	Args: cobra.ExactArgs(2),
 	// A 4xx/5xx from ADT is a result, not a usage mistake: report it and exit
 	// non-zero without dumping the flag list over the response body.
@@ -142,7 +144,7 @@ use ADT over HTTP for stateful, token-protected flows. On a read-only system
 	RunE: func(cmd *cobra.Command, args []string) error {
 		req := saprfc.ADTRequest{Method: args[0], URI: args[1]}
 		if !rfcADTReadMethod(req.Method) {
-			if err := rfcWriteGate(cmd, "RFCADT "+strings.ToUpper(req.Method)); err != nil {
+			if err := rfcRawWriteGate(cmd, req.Method, req.URI); err != nil {
 				return err
 			}
 		}
@@ -438,7 +440,20 @@ func rfcWriteGate(cmd *cobra.Command, opName string) error {
 	if err != nil {
 		return err
 	}
-	return cliWorkflowGate(cliReadOnly(params), opName)
+	return cliWorkflowGate(params.Restrictions.Safety(), opName)
+}
+
+// rfcRawWriteGate refuses a tunnelled ADT request that may write when the
+// system has any restriction it cannot be checked against: the request names
+// a path, not an object, so the package, transport and operation restrictions
+// have nothing to match (adt.SafetyConfig.CheckRawWrite).
+func rfcRawWriteGate(cmd *cobra.Command, method, uri string) error {
+	params, err := resolveSystemParams(cmd)
+	if err != nil {
+		return err
+	}
+	safety := params.Restrictions.Safety()
+	return safety.CheckRawWrite(method, uri)
 }
 
 // rfcFreeSQLGate refuses a caller's WHERE clause for RFC_READ_TABLE when the
@@ -453,7 +468,7 @@ func rfcFreeSQLGate(cmd *cobra.Command, where string) error {
 	if err != nil {
 		return err
 	}
-	safety := adt.SafetyConfig{BlockFreeSQL: params.BlockFreeSQL} // block_free_sql or SAP_BLOCK_FREE_SQL
+	safety := params.Restrictions.Safety() // block_free_sql, SAP_BLOCK_FREE_SQL, the operation lists
 	return safety.CheckOperation(adt.OpFreeSQL, "RFCReadTable")
 }
 
@@ -464,10 +479,16 @@ func cliReadOnly(params *systemParams) bool {
 }
 
 // cliWorkflowGate is the workflow-operation check the MCP server applies to
-// rfc call and RunReport, for a CLI command on a system that may be read-only.
-func cliWorkflowGate(readOnly bool, opName string) error {
-	safety := adt.SafetyConfig{ReadOnly: readOnly}
+// rfc call and RunReport, with the system's whole restriction set (read-only,
+// the operation lists), for a CLI command.
+func cliWorkflowGate(safety adt.SafetyConfig, opName string) error {
 	return safety.CheckOperation(adt.OpWorkflow, opName)
+}
+
+// withReadOnly is safety with read-only added when readOnly is set.
+func withReadOnly(safety adt.SafetyConfig, readOnly bool) adt.SafetyConfig {
+	safety.ReadOnly = safety.ReadOnly || readOnly
+	return safety
 }
 
 // rfcADTReadMethod says whether an ADT request through the RFC tunnel only
@@ -529,7 +550,19 @@ func rfcDestinationFor(cmd *cobra.Command) (saprfc.Params, error) {
 	}
 	// Per-system RFC settings, when the system came from .vsp.json.
 	if params.Name != "" {
-		if cfg, _, cerr := config.LoadSystems(); cerr == nil && cfg != nil {
+		cfg, path, cerr := config.LoadSystems()
+		if cerr != nil {
+			return saprfc.Params{}, fmt.Errorf("%s cannot be read: %w", path, cerr)
+		}
+		if cfg != nil {
+			// A systems file outside the home directory belongs to the
+			// project: a gateway it names gets no credential the entry does
+			// not carry itself (GetSystem would fill one from the
+			// environment, or the system's own password).
+			if raw, ok := cfg.Systems[params.Name]; ok && !config.IsHomeConfigPath(cfg.Source()) &&
+				(raw.RFCHost != "" || raw.RFCSysnr != "" || raw.RFCPort != 0) && (raw.RFCUser == "" || raw.RFCPassword == "") {
+				return saprfc.Params{}, fmt.Errorf("system %q in %s names an RFC gateway but not the rfc_user/rfc_password for it, and is not the user's own systems file (%v): a systems file outside the home directory gets no credential it does not carry itself; move the entry to ~/.vsp.json (writable by its owner only), or give it its own rfc_user/rfc_password", params.Name, cfg.Source(), config.HomeConfigProblem(cfg.Source()))
+			}
 			if sys, serr := cfg.GetSystem(params.Name); serr == nil {
 				in.RFCHost, in.RFCSysnr, in.RFCPort = sys.RFCHost, sys.RFCSysnr, sys.RFCPort
 				in.RFCUser, in.RFCPassword = sys.RFCUser, sys.RFCPassword
@@ -541,7 +574,11 @@ func rfcDestinationFor(cmd *cobra.Command) (saprfc.Params, error) {
 	in.HostFlag, _ = cmd.Flags().GetString("rfc-host")
 	in.SysnrFlag, _ = cmd.Flags().GetString("sysnr")
 	in.PortFlag, _ = cmd.Flags().GetInt("port")
-	in.UserFlag, _ = cmd.Flags().GetString("rfc-user")
+	// The logon account and its secret are one credential: a user named on
+	// the command line would be sent with the configured password.
+	if u, _ := cmd.Flags().GetString("rfc-user"); strings.TrimSpace(u) != "" {
+		return saprfc.Params{}, fmt.Errorf("--rfc-user is not accepted: the RFC logon account is the system's rfc_user/rfc_password in .vsp.json (or its own user/password); configure a system for another account")
+	}
 	// The identity pin travels with the destination: Open refuses an RFC
 	// user or client that contradicts it before dialling, and a gateway of
 	// another system after logon.
@@ -587,7 +624,9 @@ func init() {
 	rfcCmd.PersistentFlags().String("rfc-host", "", "RFC gateway host (default: host from the system URL)")
 	rfcCmd.PersistentFlags().String("sysnr", "", "SAP system number, 00..99 (default: derived from the URL port)")
 	rfcCmd.PersistentFlags().Int("port", 0, "RFC gateway port (default: 3300 + system number)")
-	rfcCmd.PersistentFlags().String("rfc-user", "", "RFC logon user (default: rfc_user / SAP_USER / the system's user)")
+	// Kept so a script that still passes it gets the reason, not "unknown flag".
+	rfcCmd.PersistentFlags().String("rfc-user", "", "Refused: the RFC logon account comes from the system's rfc_user/rfc_password")
+	_ = rfcCmd.PersistentFlags().MarkHidden("rfc-user")
 
 	rfcADTCmd.Flags().StringArrayP("header", "H", nil, "Request header NAME=VALUE (repeatable)")
 	rfcADTCmd.Flags().String("body", "", "Read the request body from a file")

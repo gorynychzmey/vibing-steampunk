@@ -148,12 +148,14 @@ func dapOpener(cmd *cobra.Command) dap.Opener {
 			}
 			user = resolved
 		}
+		safety := params.Restrictions.Safety()
 		return &dap.Session{
 			Debugger: saprfc.NewADTDebugger(transport, user),
 			Aside:    aside,
 			User:     user,
 			System:   params.Name,
 			ReadOnly: cliReadOnly(params) || dapReadOnly,
+			Safety:   &safety,
 		}, nil
 	}
 }

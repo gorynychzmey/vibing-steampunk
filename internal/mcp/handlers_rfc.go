@@ -39,8 +39,8 @@ import (
 //
 // The destination is this server's own gateway. params host / sysnr / port may
 // only name it again: one that differs is refused, because the configured RFC
-// credentials only go to the server's own system. params user picks another
-// RFC logon user on that gateway.
+// credentials only go to the server's own system. The logon account is the
+// configured one: params user, password and client are refused.
 func (s *Server) routeRFCAction(ctx context.Context, action, objectType, objectName string, params map[string]any) (result *mcp.CallToolResult, handled bool, rfcErr error) {
 	if action != "rfc" {
 		return nil, false, nil
@@ -231,28 +231,67 @@ func (s *Server) routeRFCAction(ctx context.Context, action, objectType, objectN
 	return nil, true, fmt.Errorf("unknown rfc op %q (info, ping, probe, describe, call, search, read_table, run, job)", op)
 }
 
-// rfcClientFor returns a client for this call and a release function. Calls
-// without a destination override share one connection pool for the life of the
-// server — an RFC logon per tool call is slow and needless — while a call that
-// overrides host/sysnr/port/user gets its own client, closed on release.
-func (s *Server) rfcClientFor(ctx context.Context, params map[string]any) (*openrfc.Client, func(), error) {
-	overridden := getStringParam(params, "host") != "" || getStringParam(params, "sysnr") != "" ||
-		getStringParam(params, "user") != "" || intParam(params, "port", 0) != 0
-	if overridden {
-		c, err := s.dialRFC(ctx, params)
-		if err != nil {
-			return nil, nil, err
+// rfcLogonParams are the call parameters that would name an RFC logon account,
+// or half of one. The account and its secret are one credential, configured
+// with the server; a call that names another account would have the configured
+// secret presented under a name of the caller's choosing.
+var rfcLogonParams = []string{"user", "password", "client"}
+
+// refuseRFCLogonParams refuses a call that names the logon account.
+func refuseRFCLogonParams(params map[string]any) error {
+	for _, k := range rfcLogonParams {
+		if v, ok := params[k]; ok && strings.TrimSpace(fmt.Sprint(v)) != "" {
+			return fmt.Errorf("rfc: params.%s is not accepted: the RFC logon is this server's own configured account (rfc_user/rfc_password of its .vsp.json system, else its own logon); nothing was sent", k)
 		}
-		return c, func() { _ = c.Close(ctx) }, nil
 	}
+	return nil
+}
+
+// rfcLogonCooldown is how long a failed logon to a destination is remembered.
+// Calls in that window get the same error without a new logon attempt, so a
+// burst of tool calls cannot turn into a burst of failed logons against the
+// account (and lock it).
+var rfcLogonCooldown = 30 * time.Second
+
+type rfcLogonFailure struct {
+	at  time.Time
+	err error
+}
+
+// rfcClientFor returns a client for this call and a release function. Every
+// call shares one connection for the life of the server — an RFC logon per
+// tool call is slow, needless, and a logon attempt the account pays for when
+// it fails. A per-call host/sysnr/port may only name the server's own gateway
+// again (checkRFCOverride), so it is checked and then served by the same
+// shared connection.
+func (s *Server) rfcClientFor(ctx context.Context, params map[string]any) (*openrfc.Client, func(), error) {
+	if err := refuseRFCLogonParams(params); err != nil {
+		return nil, nil, err
+	}
+	dest, err := s.rfcDestination(params)
+	if err != nil {
+		return nil, nil, err
+	}
+	key := fmt.Sprintf("%s:%d/%s/%s", strings.ToLower(dest.Host), dest.Port, dest.Client, strings.ToUpper(dest.User))
 
 	s.rfcMu.Lock()
 	defer s.rfcMu.Unlock()
 	if s.rfcShared == nil {
-		c, err := s.dialRFC(ctx, params)
+		if f, ok := s.rfcLogonFailed[key]; ok {
+			if since := time.Since(f.at); since < rfcLogonCooldown {
+				return nil, nil, fmt.Errorf("%w (an RFC logon to this destination failed %s ago; not retried before %s have passed)",
+					f.err, since.Round(time.Second), rfcLogonCooldown)
+			}
+		}
+		c, err := s.dialRFCDest(ctx, dest)
 		if err != nil {
+			if s.rfcLogonFailed == nil {
+				s.rfcLogonFailed = map[string]rfcLogonFailure{}
+			}
+			s.rfcLogonFailed[key] = rfcLogonFailure{at: time.Now(), err: err}
 			return nil, nil, err
 		}
+		delete(s.rfcLogonFailed, key)
 		s.rfcShared = c
 		s.startRFCKeepAlive()
 	}
@@ -297,6 +336,14 @@ func (s *Server) startRFCKeepAlive() {
 	}()
 }
 
+// dropDeadSharedRFC drops the shared client when err says its connection is
+// gone, so the next call logs on again instead of failing on it.
+func (s *Server) dropDeadSharedRFC(ctx context.Context, err error) {
+	if err != nil && (errors.Is(err, openrfc.ErrTransport) || errors.Is(err, openrfc.ErrClosed)) {
+		s.dropSharedRFC(ctx)
+	}
+}
+
 // dropSharedRFC forgets a shared client whose connection died, so the next call
 // logs on again instead of failing forever.
 func (s *Server) dropSharedRFC(ctx context.Context) {
@@ -308,13 +355,22 @@ func (s *Server) dropSharedRFC(ctx context.Context) {
 	}
 }
 
-// dialRFC resolves the destination for this server's system, honouring per-call
-// overrides and the RFC settings of this server's .vsp.json system.
+// dialRFC logs on to this server's own destination on a connection of its
+// own, for a caller that needs a conversation nobody else uses (the debugger).
+// Tool calls share one connection through rfcClientFor instead.
 func (s *Server) dialRFC(ctx context.Context, params map[string]any) (*openrfc.Client, error) {
+	if err := refuseRFCLogonParams(params); err != nil {
+		return nil, err
+	}
 	dest, err := s.rfcDestination(params)
 	if err != nil {
 		return nil, err
 	}
+	return s.dialRFCDest(ctx, dest)
+}
+
+// dialRFCDest logs on to a resolved destination.
+func (s *Server) dialRFCDest(ctx context.Context, dest saprfc.Params) (*openrfc.Client, error) {
 	c, err := saprfc.Open(ctx, dest)
 	if err != nil {
 		return nil, fmt.Errorf("RFC logon to %s:%d failed: %w", dest.Host, dest.Port, err)
@@ -346,27 +402,43 @@ func (s *Server) rfcDestination(params map[string]any) (saprfc.Params, error) {
 	// Per-system RFC settings of this server's own .vsp.json system. Taking the
 	// default system's instead sent every other server to the default system's
 	// gateway, with the default system's RFC credentials.
-	if cfg, _, err := config.LoadSystems(); err == nil && cfg != nil {
+	// A systems file that cannot be read is not "no systems file": the
+	// destination would be derived without the file's settings for this
+	// system. Refuse.
+	cfg, path, lerr := config.LoadSystems()
+	if lerr != nil {
+		return saprfc.Params{}, fmt.Errorf("%s cannot be read, so this server's RFC settings cannot be confirmed: %w", path, lerr)
+	}
+	if cfg != nil {
 		name, sys, ok, oerr := s.ownSystem(cfg)
 		if oerr != nil {
 			return saprfc.Params{}, oerr
 		}
 		if ok {
+			// A systems file outside the home directory (a .vsp.json in the
+			// working directory, say) belongs to the project, not to the
+			// user: its gateway gets no credential the file does not carry
+			// itself, neither the server's own logon nor a password from the
+			// environment.
+			trusted := config.IsHomeConfigPath(cfg.Source())
+			gateway := sys.RFCHost != "" || sys.RFCSysnr != "" || sys.RFCPort != 0
+			if !trusted && gateway && (sys.RFCUser == "" || sys.RFCPassword == "") {
+				return saprfc.Params{}, fmt.Errorf("system %q in %s names an RFC gateway but not the rfc_user/rfc_password for it, and is not the user's own systems file (%v): a systems file outside the home directory gets no credential it does not carry itself; move the entry to ~/.vsp.json (writable by its owner only), or give it its own rfc_user/rfc_password", name, cfg.Source(), config.HomeConfigProblem(cfg.Source()))
+			}
 			in.RFCHost, in.RFCSysnr, in.RFCPort = sys.RFCHost, sys.RFCSysnr, sys.RFCPort
 			// The entry as written, not GetSystem's view of it, which fills an
 			// empty rfc_user/rfc_password from SAP_USER/SAP_PASSWORD.
 			in.RFCUser, in.RFCPassword = sys.RFCUser, sys.RFCPassword
-			if in.RFCPassword == "" {
+			if in.RFCPassword == "" && trusted {
 				in.RFCPassword = os.Getenv(fmt.Sprintf("VSP_%s_RFC_PASSWORD", strings.ToUpper(name)))
 			}
 		}
 	}
 	in.HostFlag = getStringParam(params, "host")
 	in.SysnrFlag = getStringParam(params, "sysnr")
-	in.UserFlag = getStringParam(params, "user")
 	in.PortFlag = intParam(params, "port", 0)
-	// The server's identity pin goes with the RFC logon: a per-call user that
-	// contradicts it is refused before dialling, and the system behind the
+	// The server's identity pin goes with the RFC logon: a configured RFC
+	// user that contradicts it is refused before dialling, and the system behind the
 	// gateway is checked after logon (saprfc.OpenWithTimeout).
 	if s.adtClient != nil {
 		if pin, _, _ := s.adtClient.IdentityStatus(); pin != nil {

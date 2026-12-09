@@ -9,8 +9,7 @@ import (
 
 func importStatusServer(t *testing.T, cfg func(*Config)) *Server {
 	t.Helper()
-	t.Setenv("HOME", t.TempDir())
-	t.Chdir(t.TempDir())
+	homeDir(t)
 	c := &Config{
 		BaseURL: "http://127.0.0.1:1", Username: "u", Password: "p", Client: "001", Language: "EN",
 		ReadOnly: true, EnableTransports: true,

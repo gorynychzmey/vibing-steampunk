@@ -86,6 +86,7 @@ semicolon-separated script and exits. Commands:
 			return err
 		}
 		debugREPLReadOnly = cliReadOnly(params)
+		debugREPLSafety = params.Restrictions.Safety()
 
 		return withRFCDestTimeout(cmd, time.Duration(timeout)*time.Second, func(ctx context.Context, c *rfc.Client, dest saprfc.Params) error {
 			dbg, err := saprfc.NewDebugger(ctx, c, user)
@@ -155,6 +156,10 @@ var rfcDebugUser string
 // running program or the system (eset, adt with a writing method) are refused
 // when it is set.
 var debugREPLReadOnly bool
+
+// debugREPLSafety is the selected system's whole restriction set, set with
+// debugREPLReadOnly; the REPL's gates check it with read-only added.
+var debugREPLSafety adt.SafetyConfig
 
 // rfcDebugValues turns off redaction. A recording is business data by
 // construction, so the shape of a value is reported and the value is not,
@@ -373,7 +378,7 @@ func runDebugCommand(ctx context.Context, dbg *saprfc.Debugger, line string) err
 		if len(fields) < 3 {
 			return fmt.Errorf("usage: eset <NAME> <VALUE> — overwrites a variable in the stopped frame")
 		}
-		if gerr := cliWorkflowGate(debugREPLReadOnly, "DebuggerSetVariable"); gerr != nil {
+		if gerr := cliWorkflowGate(withReadOnly(debugREPLSafety, debugREPLReadOnly), "DebuggerSetVariable"); gerr != nil {
 			return gerr
 		}
 		if serr := dbg.SetVariable(ctx, strings.ToUpper(arg(1)), strings.Join(fields[2:], " ")); serr != nil {
@@ -661,7 +666,13 @@ func runDebugCommand(ctx context.Context, dbg *saprfc.Debugger, line string) err
 			return fmt.Errorf("usage: adt <METHOD> <URI> [NAME=VALUE …]")
 		}
 		if !rfcADTReadMethod(arg(1)) {
-			if gerr := cliWorkflowGate(debugREPLReadOnly, "DebugADT "+strings.ToUpper(arg(1))); gerr != nil {
+			if gerr := cliWorkflowGate(withReadOnly(debugREPLSafety, debugREPLReadOnly), "DebugADT "+strings.ToUpper(arg(1))); gerr != nil {
+				return gerr
+			}
+			// The path names no object: the object restrictions cannot be
+			// checked against it.
+			safety := withReadOnly(debugREPLSafety, debugREPLReadOnly)
+			if gerr := safety.CheckRawWrite(arg(1), arg(2)); gerr != nil {
 				return gerr
 			}
 		}

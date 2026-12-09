@@ -128,6 +128,9 @@ type Session struct {
 	// refuses what changes the debuggee's data (setVariable), the same line
 	// `vsp debug ui` and the debug REPL draw.
 	ReadOnly bool
+	// Safety is the system's whole restriction set, when the opener has it:
+	// setVariable passes it as a workflow operation (with ReadOnly added).
+	Safety *adt.SafetyConfig
 }
 
 // Opener opens the debug session for a launch or attach. It is where the
@@ -1346,9 +1349,17 @@ func (s *Server) setVariable(msg *ProtocolMessage) (any, error) {
 	}
 	// Changing a value changes what the program computes and writes: the
 	// same refusal the debug REPL makes on a read-only system.
-	safety := adt.SafetyConfig{ReadOnly: sess.ReadOnly}
+	var safety adt.SafetyConfig
+	if sess.Safety != nil {
+		safety = *sess.Safety
+	}
+	safety.ReadOnly = safety.ReadOnly || sess.ReadOnly
 	if gerr := safety.CheckOperation(adt.OpWorkflow, "DebuggerSetVariable"); gerr != nil {
-		return nil, fmt.Errorf("the system is read-only: changing a variable changes what the program computes and writes (%w)", gerr)
+		what := "the system's restrictions refuse it"
+		if safety.ReadOnly {
+			what = "the system is read-only"
+		}
+		return nil, fmt.Errorf("%s: changing a variable changes what the program computes and writes (%w)", what, gerr)
 	}
 	s.mu.Lock()
 	ref := s.refs[args.VariablesReference]

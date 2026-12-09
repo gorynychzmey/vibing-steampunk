@@ -4,6 +4,22 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+### Breaking changes
+
+- **config:** A `.env` in the working directory is no longer loaded whole. It may only set `SAP_LANGUAGE`, `SAP_MODE`, `SAP_VERBOSE`, `SAP_DISABLED_GROUPS`, `SAP_TERMINAL_ID`, `SAP_KEEPALIVE`, `SAP_CALL_TIMEOUT` and the restriction variables; any other key (credentials, URL, proxy, `SAP_INSECURE`, logon flows, helper programs, `HOME`, ...) refuses the start, naming the key and the file. To load a file with credentials, name it: `VSP_ENV_FILE=/path/to/file`. The MCP server's start-up log now names the effective proxy, the certificate-verification mode and the files its settings came from.
+- **auth:** `--credential-cmd`, `--browser-exec` and the SSO helper path must be absolute, and these programs run with a minimal environment that carries none of vsp's passwords (`VSP_HELPER_ENV=NAME,...` passes more). The SSO helper is no longer looked for in the working directory.
+- **rfc:** An RFC gateway named by a `.vsp.json` outside the home directory (`rfc_host`, `rfc_sysnr`, `rfc_port`) is refused unless the same entry carries its own `rfc_user` and `rfc_password`: it no longer receives the server's logon, the system's password or `VSP_<SYSTEM>_RFC_PASSWORD`. Put such entries in `~/.vsp.json`.
+- **transport command:** The program of `--transport-cmd`/`SAP_TRANSPORT_CMD`/`transport_cmd` must be an absolute path; the helper runs in its program's directory and starts from the environment vsp had before any environment file was read (ported from upstream).
+- **auth:** A boolean switch given on the command line now wins over its `SAP_*` variable in both directions: `--saml-auth=false`, `--browser-auth=false` and `--sso=false` hold against the environment.
+
+- **rfc:** The RFC logon account can no longer be chosen per call. The MCP `rfc` action refuses `params.user`, `params.password` and `params.client`, and `vsp rfc --rfc-user` is refused: either would send the configured password under a name of the caller's choosing. Configure a system (`rfc_user`/`rfc_password`) for another account.
+- **config:** A system entry in `.vsp.json` with a key vsp does not know is refused when the file is loaded, instead of being ignored. `allowed_ops`, `disallowed_ops`, `sysid` and `mode` are now known keys; extension settings belong under `"extensions"`.
+- **config:** A systems file that exists but cannot be loaded now stops the MCP server, the LSP, every CLI subcommand and RFC destination resolution, instead of being treated as absent (which dropped its default system's restrictions and pin, and let the CLI fall back to the `SAP_*` logon).
+- **safety:** A system's restrictions (`read_only`, `block_free_sql`, `allowed_ops`, `disallowed_ops`, `allowed_packages`, `transport_read_only`, `allowed_transports`) now hold on every entry point: every CLI subcommand, the RFC tunnel (`vsp rfc call|run|adt`, the debuggers), and the MCP server started for a named system (`-s`/`SAP_SYSTEM`), merged with its flags. The `SAP_*` restriction variables add to a named system's. Two different package or transport allowlists (flag and system, or system and environment) refuse the start.
+- **safety:** A raw request that may write (`vsp adt request`, `vsp rfc adt`, the debugger's `adt`) is refused on a system with any restriction, because it names a path, not an object; a raw write to the transport organizer also needs `enable_transports`.
+- **rfc:** MCP RFC calls that repeat the server's own host, sysnr or port share the server's one connection instead of logging on per call, and a failed logon is not retried for 30 seconds.
+
 ## [2.56.0] - 2026-09-05
 ### Bug Fixes
 

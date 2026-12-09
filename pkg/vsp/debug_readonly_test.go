@@ -13,6 +13,7 @@ import (
 
 	"github.com/gorilla/websocket"
 	"github.com/oisee/vibing-steampunk/pkg/adt"
+	"github.com/oisee/vibing-steampunk/pkg/config"
 )
 
 // roundTripperFunc serves a request in-process.
@@ -159,7 +160,7 @@ func TestCLIReadOnly_ConfigOrEnvironment(t *testing.T) {
 	if cliReadOnly(&systemParams{}) {
 		t.Error("read-only with neither set")
 	}
-	if !cliReadOnly(&systemParams{ReadOnly: true}) {
+	if !cliReadOnly(&systemParams{Restrictions: config.Restrictions{ReadOnly: true}}) {
 		t.Error("read_only ignored")
 	}
 	t.Setenv("SAP_READ_ONLY", "true")

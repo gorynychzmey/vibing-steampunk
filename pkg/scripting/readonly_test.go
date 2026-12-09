@@ -67,3 +67,20 @@ func TestLuaReplayBindings_RefusedOnAReadOnlySystem(t *testing.T) {
 		})
 	}
 }
+
+// A system that disallows workflow operations refuses the variable-writing
+// bindings too, read-only or not: the engine checks the system's whole
+// restriction set.
+func TestLuaSetVariable_RefusedByTheOperationList(t *testing.T) {
+	e, opened := readOnlyEngine(t, false)
+	e.SetSafety(adt.SafetyConfig{DisallowedOps: "W"})
+	if err := e.Execute(`ok, err = setVariable("LV_COUNT", "42")`); err != nil {
+		t.Fatal(err)
+	}
+	if msg := e.L.GetGlobal("err").String(); !strings.Contains(msg, "blocked by safety configuration") {
+		t.Fatalf("want a safety refusal, got %q", msg)
+	}
+	if *opened != 0 {
+		t.Errorf("a refused setVariable opened a debug session %d time(s)", *opened)
+	}
+}

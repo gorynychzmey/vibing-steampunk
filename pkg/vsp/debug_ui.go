@@ -87,6 +87,9 @@ type debugUIServer struct {
 	// readOnly is the system's read_only / SAP_READ_ONLY: Run calls the
 	// target, and is refused when it is set.
 	readOnly bool
+	// safety is the system's whole restriction set, which Run passes as a
+	// workflow operation.
+	safety adt.SafetyConfig
 
 	attached bool
 	debuggee *saprfc.ADTDebuggee
@@ -114,6 +117,7 @@ func runDebugUI(cmd *cobra.Command, args []string) error {
 		return err
 	}
 	readOnly := cliReadOnly(params)
+	safety := params.Restrictions.Safety()
 
 	return withRFCDestTimeout(cmd, time.Duration(debugUITimeout)*time.Second, func(ctx context.Context, c *rfc.Client, dest saprfc.Params) error {
 		user := debugUIUser
@@ -126,7 +130,7 @@ func runDebugUI(cmd *cobra.Command, args []string) error {
 		}
 		defer func() { _ = dbg.Close(ctx) }()
 
-		srv := &debugUIServer{dbg: dbg, dest: dest, user: user, target: target, line: 1, readOnly: readOnly}
+		srv := &debugUIServer{dbg: dbg, dest: dest, user: user, target: target, line: 1, readOnly: readOnly, safety: safety}
 
 		mux := http.NewServeMux()
 		mux.HandleFunc("/", srv.handleIndex)
@@ -308,7 +312,7 @@ func (s *debugUIServer) handleRun(w http.ResponseWriter, r *http.Request) {
 	}
 	// Run calls the target: code execution, refused on a read-only system
 	// before a breakpoint is set or the call goes out.
-	if err := cliWorkflowGate(s.readOnly, "DebugUIRun"); err != nil {
+	if err := cliWorkflowGate(withReadOnly(s.safety, s.readOnly), "DebugUIRun"); err != nil {
 		writeJSON(w, s.snapshot(r.Context(), err.Error()))
 		return
 	}

@@ -6,6 +6,7 @@ import (
 	"net/url"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"regexp"
 	"runtime"
 	"strings"
@@ -150,14 +151,14 @@ func BrowserLogin(ctx context.Context, sapURL string, insecure bool, timeout tim
 	// Determine which browser to use
 	browserName := "browser"
 	if execPath != "" {
-		// User specified a browser explicitly
-		if _, err := os.Stat(execPath); os.IsNotExist(err) {
-			// Maybe it's a command name in PATH
-			if resolved, lookErr := exec.LookPath(execPath); lookErr == nil {
-				execPath = resolved
-			} else {
-				return nil, fmt.Errorf("browser executable not found: %s", execPath)
-			}
+		// User specified a browser explicitly. A bare or relative name would
+		// resolve against PATH or the working directory, where a project can
+		// put a program of its own.
+		if !filepath.IsAbs(execPath) {
+			return nil, fmt.Errorf("browser executable must be an absolute path, got %q", execPath)
+		}
+		if _, err := os.Stat(execPath); err != nil {
+			return nil, fmt.Errorf("browser executable not found: %s", execPath)
 		}
 		opts = append(opts, chromedp.ExecPath(execPath))
 		browserName = friendlyBrowserName(execPath)
@@ -173,6 +174,10 @@ func BrowserLogin(ctx context.Context, sapURL string, insecure bool, timeout tim
 	if insecure {
 		opts = append(opts, chromedp.Flag("ignore-certificate-errors", true))
 	}
+	// The browser starts from this process's environment, which may hold
+	// passwords for this and other systems; blank everything a helper must
+	// not see.
+	opts = append(opts, chromedp.Env(BlankedEnv()...))
 
 	allocCtx, allocCancel := chromedp.NewExecAllocator(ctx, opts...)
 	defer allocCancel()
