@@ -2,6 +2,7 @@ package mcp
 
 import (
 	"context"
+	"os"
 	"strings"
 	"testing"
 	"time"
@@ -64,5 +65,18 @@ func TestRFCCallsDoNotLogOnPerCall(t *testing.T) {
 	}
 	if n := dials(); n != 1 {
 		t.Errorf("the calls dialled the gateway %d time(s), want one", n)
+	}
+}
+
+// A systems file that cannot be loaded is not "no systems file": the RFC
+// destination is refused instead of being derived without the file's
+// settings.
+func TestRFCDestinationRefusesAnUnreadableSystemsFile(t *testing.T) {
+	s := rfcTestServer(t, false)
+	if err := os.WriteFile(".vsp.json", []byte(`{"systems":{"own":{"url":"http://127.0.0.1:1","client":"001","rfc_hots":"gw.example.local"}}}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.rfcDestination(map[string]any{}); err == nil || !strings.Contains(err.Error(), "rfc_hots") {
+		t.Fatalf("want the systems file's error, got %v", err)
 	}
 }

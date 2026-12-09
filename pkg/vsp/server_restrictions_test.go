@@ -1,6 +1,7 @@
 package vsp
 
 import (
+	"os"
 	"strings"
 	"testing"
 
@@ -43,5 +44,20 @@ func TestServerAppliesTheNamedSystemsRestrictions(t *testing.T) {
 	c = &mcp.Config{}
 	if err := applySystemRestrictions(c, systems); err != nil || c.ReadOnly {
 		t.Errorf("an unnamed server took restrictions: %v %+v", err, c)
+	}
+}
+
+// The server refuses to start when a systems file exists but cannot be
+// loaded, named system or not: the default system's pin and the tool
+// settings would otherwise be dropped behind a warning.
+func TestServerRefusesAnUnreadableSystemsFile(t *testing.T) {
+	isolateServer(t)
+	if err := os.WriteFile(".vsp.json", []byte(`{"default":"devsys","systems":{"devsys":{"url":"https://dev.example.local","expect":"DEV.001/TESTUSER","disalowed_ops":"CDUA"}}}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	rootCmd.SetArgs([]string{"--url", "http://127.0.0.1:1", "--user", "TESTUSER", "--password", "x"})
+	err := rootCmd.Execute()
+	if err == nil || !strings.Contains(err.Error(), "disalowed_ops") {
+		t.Fatalf("want a refusal naming the bad key, got %v", err)
 	}
 }

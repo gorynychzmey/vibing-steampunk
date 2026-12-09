@@ -286,14 +286,11 @@ func runServer(cmd *cobra.Command, args []string) error {
 	// SSO logon has no user name yet; its user is checked after the preflight.
 	startupSystems, systemsPath, systemsErr := config.LoadSystems()
 	if systemsErr != nil {
-		// A systems file that cannot be read may hold restrictions this server
-		// is meant to apply: refuse to start for a named system rather than run
-		// without them.
-		if cfg.SystemName != "" {
-			cmd.SilenceUsage = true
-			return fmt.Errorf("system %q: %w", cfg.SystemName, systemsErr)
-		}
-		fmt.Fprintf(os.Stderr, "[WARNING] %s not read: %v\n", systemsPath, systemsErr)
+		// A systems file that cannot be read may hold restrictions, a pin or
+		// tool settings this server is meant to apply: refuse to start rather
+		// than run without them.
+		cmd.SilenceUsage = true
+		return fmt.Errorf("%s cannot be read: %w", systemsPath, systemsErr)
 	}
 	if err := applySystemRestrictions(cfg, startupSystems); err != nil {
 		cmd.SilenceUsage = true

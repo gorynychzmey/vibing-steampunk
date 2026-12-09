@@ -88,7 +88,14 @@ func resolveSystemParams(cmd *cobra.Command) (*systemParams, error) {
 	// Resolve effective system name: --system flag > .vsp.json default
 	effectiveName := systemName
 	if effectiveName == "" {
-		if cfg, _, err := config.LoadSystems(); err == nil && cfg != nil && cfg.Default != "" {
+		// A systems file that cannot be read is not "no systems file": its
+		// default system's restrictions and pin would be dropped, and the
+		// command would run on the SAP_* logon without them.
+		cfg, path, err := config.LoadSystems()
+		if err != nil {
+			return nil, fmt.Errorf("%s cannot be read: %w", path, err)
+		}
+		if cfg != nil && cfg.Default != "" {
 			effectiveName = cfg.Default
 			if verbose || os.Getenv("VSP_DEBUG") == "true" {
 				fmt.Fprintf(os.Stderr, "[DEBUG] No --system flag, using default '%s' from .vsp.json\n", effectiveName)

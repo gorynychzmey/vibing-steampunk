@@ -550,7 +550,11 @@ func rfcDestinationFor(cmd *cobra.Command) (saprfc.Params, error) {
 	}
 	// Per-system RFC settings, when the system came from .vsp.json.
 	if params.Name != "" {
-		if cfg, _, cerr := config.LoadSystems(); cerr == nil && cfg != nil {
+		cfg, path, cerr := config.LoadSystems()
+		if cerr != nil {
+			return saprfc.Params{}, fmt.Errorf("%s cannot be read: %w", path, cerr)
+		}
+		if cfg != nil {
 			if sys, serr := cfg.GetSystem(params.Name); serr == nil {
 				in.RFCHost, in.RFCSysnr, in.RFCPort = sys.RFCHost, sys.RFCSysnr, sys.RFCPort
 				in.RFCUser, in.RFCPassword = sys.RFCUser, sys.RFCPassword

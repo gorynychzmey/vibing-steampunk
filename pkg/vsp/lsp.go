@@ -60,9 +60,9 @@ func runLSP(cmd *cobra.Command, args []string) error {
 	// Try to resolve SAP config — LSP can work without it (no diagnostics)
 	resolveConfig(cmd.Root())
 	// The named system's restrictions hold here as on every other path.
-	systemsCfg, _, err := config.LoadSystems()
-	if err != nil && cfg.SystemName != "" {
-		return fmt.Errorf("system %q: %w", cfg.SystemName, err)
+	systemsCfg, systemsPath, err := config.LoadSystems()
+	if err != nil {
+		return fmt.Errorf("%s cannot be read: %w", systemsPath, err)
 	}
 	if err := applySystemRestrictions(cfg, systemsCfg); err != nil {
 		return err

@@ -394,7 +394,14 @@ func (s *Server) rfcDestination(params map[string]any) (saprfc.Params, error) {
 	// Per-system RFC settings of this server's own .vsp.json system. Taking the
 	// default system's instead sent every other server to the default system's
 	// gateway, with the default system's RFC credentials.
-	if cfg, _, err := config.LoadSystems(); err == nil && cfg != nil {
+	// A systems file that cannot be read is not "no systems file": the
+	// destination would be derived without the file's settings for this
+	// system. Refuse.
+	cfg, path, lerr := config.LoadSystems()
+	if lerr != nil {
+		return saprfc.Params{}, fmt.Errorf("%s cannot be read, so this server's RFC settings cannot be confirmed: %w", path, lerr)
+	}
+	if cfg != nil {
 		name, sys, ok, oerr := s.ownSystem(cfg)
 		if oerr != nil {
 			return saprfc.Params{}, oerr

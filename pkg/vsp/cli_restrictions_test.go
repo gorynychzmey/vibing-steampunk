@@ -195,3 +195,64 @@ func TestDescriptionRefusedByTheSystemsOperationList(t *testing.T) {
 		t.Errorf("a refused description change was sent: %v", w)
 	}
 }
+
+// A systems file that cannot be loaded (here: a key vsp does not know) is not
+// "no systems file": the CLI must not fall back to the SAP_* logon and run
+// without the default system's restrictions and pin.
+func TestCLIRefusesAnUnreadableSystemsFileInsteadOfFallingBack(t *testing.T) {
+	seen, _ := restrictedCLIEnv(t, `"read_only":true,"disalowed_ops":"CDUA"`)
+	t.Setenv("SAP_URL", "http://127.0.0.1:1")
+	t.Setenv("SAP_USER", "TESTUSER")
+	t.Setenv("SAP_PASSWORD", "secret")
+	err := adtRequestCmd.RunE(adtRequestCmd, []string{"PUT", "/sap/bc/adt/programs/programs/zdemo/source/main"})
+	if err == nil || !strings.Contains(err.Error(), "disalowed_ops") {
+		t.Fatalf("want the systems file's error, got %v", err)
+	}
+	if got := seen(); len(got) != 0 {
+		t.Errorf("requests were sent: %v", got)
+	}
+}
+
+// The ZADT_VSP write commands are gated by the client's whole safety, not by
+// read-only alone: the system's operation lists and package allowlist refuse
+// them before a file is read or a connection opened.
+func TestZADTVSPWriteCommandsApplyTheWholeRestrictionSet(t *testing.T) {
+	for _, tc := range []struct {
+		name        string
+		restriction string
+		run         func() error
+	}{
+		{"git import-zip, creates disallowed", `"disallowed_ops":"C"`, func() error {
+			restoreCommandFlags(t)
+			_ = gitImportZipCmd.Flags().Set("package", "$TMP")
+			return gitImportZipCmd.RunE(gitImportZipCmd, []string{"missing.zip"})
+		}},
+		{"git import-zip, package not allowed", `"allowed_packages":["ZDEMO*"]`, func() error {
+			restoreCommandFlags(t)
+			_ = gitImportZipCmd.Flags().Set("package", "$TMP")
+			return gitImportZipCmd.RunE(gitImportZipCmd, []string{"missing.zip"})
+		}},
+		{"git delete-objects, deletes disallowed", `"disallowed_ops":"D"`, func() error {
+			restoreCommandFlags(t)
+			_ = gitDeleteObjectsCmd.Flags().Set("package", "$TMP")
+			return gitDeleteObjectsCmd.RunE(gitDeleteObjectsCmd, []string{"PROG ZDEMO"})
+		}},
+		{"transport upload, transports disallowed", `"enable_transports":true,"disallowed_ops":"X"`, func() error {
+			restoreCommandFlags(t)
+			_ = transportUploadCmd.Flags().Set("cofile", "K900001.DEV")
+			_ = transportUploadCmd.Flags().Set("datafile", "R900001.DEV")
+			return transportUploadCmd.RunE(transportUploadCmd, nil)
+		}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			seen, _ := restrictedCLIEnv(t, tc.restriction)
+			err := tc.run()
+			if err == nil || !strings.Contains(err.Error(), "blocked") && !strings.Contains(err.Error(), "not allowed") {
+				t.Fatalf("want a safety refusal, got %v", err)
+			}
+			if w := writes(seen()); len(w) != 0 {
+				t.Errorf("a refused command wrote: %v", w)
+			}
+		})
+	}
+}
