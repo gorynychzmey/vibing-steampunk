@@ -79,8 +79,11 @@ type debugSession struct {
 	// readOnly is the system's read_only / SAP_READ_ONLY: "run" and "call"
 	// execute code on the system, and are refused when it is set.
 	readOnly bool
-	ctx      context.Context
-	cancel   context.CancelFunc
+	// safety is the system's whole restriction set, which "run" and "call"
+	// pass as workflow operations.
+	safety adt.SafetyConfig
+	ctx    context.Context
+	cancel context.CancelFunc
 }
 
 func runDebug(cmd *cobra.Command, args []string) error {
@@ -147,6 +150,7 @@ func runDebug(cmd *cobra.Command, args []string) error {
 		wsClient: wsClient,
 		user:     user,
 		readOnly: cliReadOnly(params),
+		safety:   params.Restrictions.Safety(),
 		ctx:      ctx,
 		cancel:   cancel,
 	}
@@ -623,7 +627,7 @@ func (s *debugSession) runProgram(args []string) error {
 	}
 
 	// Before the listener starts or anything is submitted.
-	if err := cliWorkflowGate(s.readOnly, "RunReport"); err != nil {
+	if err := cliWorkflowGate(withReadOnly(s.safety, s.readOnly), "RunReport"); err != nil {
 		return err
 	}
 
@@ -732,7 +736,7 @@ func (s *debugSession) callRFC(args []string) error {
 		return nil
 	}
 
-	if err := cliWorkflowGate(s.readOnly, "RFCCall"); err != nil {
+	if err := cliWorkflowGate(withReadOnly(s.safety, s.readOnly), "RFCCall"); err != nil {
 		return err
 	}
 

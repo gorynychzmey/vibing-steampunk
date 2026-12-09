@@ -133,8 +133,10 @@ piped or redirected as it stands.
   vsp rfc adt GET /sap/bc/adt/programs/programs/RSUSR000/source/main -H Accept=text/plain
 
 No CSRF token is fetched and no session is kept, so this is a read-only door:
-use ADT over HTTP for stateful, token-protected flows. On a read-only system
-(read_only in .vsp.json, or SAP_READ_ONLY) only GET, HEAD and OPTIONS are sent.`,
+use ADT over HTTP for stateful, token-protected flows. On a system with any
+restriction (read_only, allowed_ops, disallowed_ops, allowed_packages, the
+transport settings; in .vsp.json or SAP_*) only GET, HEAD and OPTIONS are sent:
+a request names a path, not an object, so the restrictions cannot be checked.`,
 	Args: cobra.ExactArgs(2),
 	// A 4xx/5xx from ADT is a result, not a usage mistake: report it and exit
 	// non-zero without dumping the flag list over the response body.
@@ -142,7 +144,7 @@ use ADT over HTTP for stateful, token-protected flows. On a read-only system
 	RunE: func(cmd *cobra.Command, args []string) error {
 		req := saprfc.ADTRequest{Method: args[0], URI: args[1]}
 		if !rfcADTReadMethod(req.Method) {
-			if err := rfcWriteGate(cmd, "RFCADT "+strings.ToUpper(req.Method)); err != nil {
+			if err := rfcRawWriteGate(cmd, req.Method, req.URI); err != nil {
 				return err
 			}
 		}
@@ -438,7 +440,20 @@ func rfcWriteGate(cmd *cobra.Command, opName string) error {
 	if err != nil {
 		return err
 	}
-	return cliWorkflowGate(cliReadOnly(params), opName)
+	return cliWorkflowGate(params.Restrictions.Safety(), opName)
+}
+
+// rfcRawWriteGate refuses a tunnelled ADT request that may write when the
+// system has any restriction it cannot be checked against: the request names
+// a path, not an object, so the package, transport and operation restrictions
+// have nothing to match (adt.SafetyConfig.CheckRawWrite).
+func rfcRawWriteGate(cmd *cobra.Command, method, uri string) error {
+	params, err := resolveSystemParams(cmd)
+	if err != nil {
+		return err
+	}
+	safety := params.Restrictions.Safety()
+	return safety.CheckRawWrite(method, uri)
 }
 
 // rfcFreeSQLGate refuses a caller's WHERE clause for RFC_READ_TABLE when the
@@ -453,7 +468,7 @@ func rfcFreeSQLGate(cmd *cobra.Command, where string) error {
 	if err != nil {
 		return err
 	}
-	safety := adt.SafetyConfig{BlockFreeSQL: params.BlockFreeSQL} // block_free_sql or SAP_BLOCK_FREE_SQL
+	safety := params.Restrictions.Safety() // block_free_sql, SAP_BLOCK_FREE_SQL, the operation lists
 	return safety.CheckOperation(adt.OpFreeSQL, "RFCReadTable")
 }
 
@@ -464,10 +479,16 @@ func cliReadOnly(params *systemParams) bool {
 }
 
 // cliWorkflowGate is the workflow-operation check the MCP server applies to
-// rfc call and RunReport, for a CLI command on a system that may be read-only.
-func cliWorkflowGate(readOnly bool, opName string) error {
-	safety := adt.SafetyConfig{ReadOnly: readOnly}
+// rfc call and RunReport, with the system's whole restriction set (read-only,
+// the operation lists), for a CLI command.
+func cliWorkflowGate(safety adt.SafetyConfig, opName string) error {
 	return safety.CheckOperation(adt.OpWorkflow, opName)
+}
+
+// withReadOnly is safety with read-only added when readOnly is set.
+func withReadOnly(safety adt.SafetyConfig, readOnly bool) adt.SafetyConfig {
+	safety.ReadOnly = safety.ReadOnly || readOnly
+	return safety
 }
 
 // rfcADTReadMethod says whether an ADT request through the RFC tunnel only

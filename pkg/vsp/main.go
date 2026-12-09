@@ -277,7 +277,21 @@ func runServer(cmd *cobra.Command, args []string) error {
 	// logon flows below can contact SAP: a wrong user or client is refused
 	// here, before a request carries anything anywhere. A browser, SAML or
 	// SSO logon has no user name yet; its user is checked after the preflight.
-	startupSystems, _, _ := config.LoadSystems()
+	startupSystems, systemsPath, systemsErr := config.LoadSystems()
+	if systemsErr != nil {
+		// A systems file that cannot be read may hold restrictions this server
+		// is meant to apply: refuse to start for a named system rather than run
+		// without them.
+		if cfg.SystemName != "" {
+			cmd.SilenceUsage = true
+			return fmt.Errorf("system %q: %w", cfg.SystemName, systemsErr)
+		}
+		fmt.Fprintf(os.Stderr, "[WARNING] %s not read: %v\n", systemsPath, systemsErr)
+	}
+	if err := applySystemRestrictions(cfg, startupSystems); err != nil {
+		cmd.SilenceUsage = true
+		return err
+	}
 	userFlag := cmd.Flags().Changed("user")
 	if err := applyServerExpect(cfg, startupSystems, userFlag, interactiveLogon(cmd)); err != nil {
 		// A refusal, not a misspelt flag: the usage text would bury it.
@@ -417,6 +431,28 @@ func runServer(cmd *cobra.Command, args []string) error {
 func serveMCP(cmd *cobra.Command, serve func() error) error {
 	cmd.SilenceUsage = true
 	return serve()
+}
+
+// applySystemRestrictions adds the restrictions of the server's own system in
+// .vsp.json (-s / SAP_SYSTEM) to those its flags and environment set, as every
+// CLI subcommand applies them: the restriction set is the system's, whichever
+// front end loads it. The permissions (enable_transports,
+// allow_transportable_edits, transport_choice) stay the flags'. Two package or
+// transport allowlists that differ cannot be combined, and refuse the start.
+func applySystemRestrictions(c *mcp.Config, systemsCfg *config.SystemsConfig) error {
+	if c.SystemName == "" || systemsCfg == nil {
+		return nil
+	}
+	sys, ok := systemsCfg.Systems[c.SystemName]
+	if !ok {
+		return nil
+	}
+	merged, err := config.MergeRestrictions(c.Restrictions(), sys.Restrictions)
+	if err != nil {
+		return fmt.Errorf("system %q and the server's flags: %w", c.SystemName, err)
+	}
+	c.SetRestrictions(merged)
+	return nil
 }
 
 // warnNamedSystemMismatch says at startup when the system named by -s /

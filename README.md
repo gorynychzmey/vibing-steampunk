@@ -1827,6 +1827,17 @@ Configure multiple SAP systems in `.vsp.json`:
 - Or use cookie authentication: `cookie_file` or `cookie_string`
 - Or let the browser do it: `"auth": "sso"` — see [Browser SSO](#browser-sso-entra-saml-kerberos)
 
+**Restrictions per system:** `read_only`, `block_free_sql`, `allowed_ops`,
+`disallowed_ops`, `allowed_packages`, `transport_read_only` and
+`allowed_transports` hold on every path that uses the system: the MCP server
+started with `-s`/`SAP_SYSTEM`, every CLI subcommand, the RFC tunnel and the raw
+`vsp adt request`. The `SAP_*` variables of the same names add to them. A raw
+request that is not GET, HEAD or OPTIONS (`vsp adt request`, `vsp rfc adt`)
+names a path, not an object, so it is refused on a system with any of these
+restrictions. A key vsp does not know in a system entry is an error, not
+ignored: a misspelt restriction would otherwise not hold. Extension settings
+go under `"extensions"`.
+
 **Config Locations** (searched in order):
 1. `.vsp.json` (current directory)
 2. `.vsp/systems.json`

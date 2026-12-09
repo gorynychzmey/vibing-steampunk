@@ -23,8 +23,11 @@ the body to stdout.
   vsp adt request GET /sap/bc/adt/cts/transportrequests -q user=TESTUSER -H "Accept=application/vnd.sap.adt.transportorganizer.v1+xml"
   vsp adt request POST /sap/bc/adt/cts/transportchecks --body check.xml -H "Content-Type=application/vnd.sap.as+xml; charset=UTF-8; dataname=com.sap.adt.transport.service.checkData"
 
-Anything but GET and HEAD is a write as far as the safety gates are concerned
-(--read-only refuses it), and --body - reads the body from stdin.`,
+Anything but GET, HEAD and OPTIONS may write. Such a request names a path, not
+an object, so it is refused on a system with any restriction (read_only,
+allowed_ops, disallowed_ops, allowed_packages, the transport settings), and a
+path under the transport organizer also needs enable_transports. --body -
+reads the body from stdin.`,
 	Args:         cobra.ExactArgs(2),
 	SilenceUsage: true,
 	RunE: func(cmd *cobra.Command, args []string) error {

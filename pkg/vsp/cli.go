@@ -56,22 +56,13 @@ type systemParams struct {
 
 	TransportAttribute string
 
-	// Safety, as declared for this system. The CLI used to drop these on the
-	// floor: a system marked read_only in .vsp.json was fully writable from
-	// every subcommand, because only the MCP server ever applied a safety
-	// config to its client.
-	ReadOnly        bool
-	AllowedPackages []string
-
-	// Transport safety. allow-transportable-edits can be set explicitly on a
-	// CLI subcommand; the remaining settings currently come from system config
-	// or the environment.
-	EnableTransports        bool
-	TransportReadOnly       bool
-	AllowedTransports       []string
-	AllowTransportableEdits bool
-	TransportChoice         string
-	BlockFreeSQL            bool
+	// Restrictions are the system's safety settings, merged with the
+	// environment's (SAP_READ_ONLY, SAP_DISALLOWED_OPS, ...). It is the same
+	// structure the system entry holds, so a setting the file declares cannot
+	// be missing here; every client and gate of the CLI builds its safety from
+	// it (Restrictions.Safety). allow-transportable-edits can also be set
+	// explicitly on a CLI subcommand.
+	config.Restrictions
 
 	// Where a request vsp creates is filed: CTS project and transport target.
 	CTSProject      string
@@ -144,6 +135,15 @@ func resolveSystemParams(cmd *cobra.Command) (*systemParams, error) {
 			expectSource = fmt.Sprintf(".vsp.json system %q", effectiveName)
 		}
 
+		restrictions := sys.Restrictions
+		restrictions.EnableTransports = sys.EnableTransports || envFlag("SAP_ENABLE_TRANSPORTS")
+		restrictions.AllowTransportableEdits = allowTransportableEdits
+		restrictions.TransportChoice = firstNonEmpty(sys.TransportChoice, os.Getenv("SAP_TRANSPORT_CHOICE"))
+		restrictions, err = config.MergeRestrictions(restrictions, envRestrictions())
+		if err != nil {
+			return nil, fmt.Errorf("system '%s' and the environment: %w", effectiveName, err)
+		}
+
 		return &systemParams{
 			Name:               effectiveName,
 			URL:                sys.URL,
@@ -158,21 +158,13 @@ func resolveSystemParams(cmd *cobra.Command) (*systemParams, error) {
 			Auth:               sys.Auth,
 			SSO:                sys.SSO,
 			TransportAttribute: sys.TransportAttribute,
-			ReadOnly:           sys.ReadOnly,
-			AllowedPackages:    sys.AllowedPackages,
-
-			EnableTransports:        sys.EnableTransports || envFlag("SAP_ENABLE_TRANSPORTS"),
-			TransportReadOnly:       sys.TransportReadOnly || envFlag("SAP_TRANSPORT_READ_ONLY"),
-			AllowedTransports:       firstNonEmptyList(sys.AllowedTransports, splitList(os.Getenv("SAP_ALLOWED_TRANSPORTS"))),
-			AllowTransportableEdits: allowTransportableEdits,
-			TransportChoice:         firstNonEmpty(sys.TransportChoice, os.Getenv("SAP_TRANSPORT_CHOICE")),
-			CTSProject:              firstNonEmpty(sys.CTSProject, os.Getenv("SAP_CTS_PROJECT")),
-			TransportTarget:         firstNonEmpty(sys.TransportTarget, os.Getenv("SAP_TRANSPORT_TARGET")),
-			BlockFreeSQL:            sys.BlockFreeSQL || envFlag("SAP_BLOCK_FREE_SQL"),
-			Cache:                   sys.Cache,
-			CachePath:               sys.CachePath,
-			Expect:                  expect,
-			ExpectSource:            expectSource,
+			Restrictions:       restrictions,
+			CTSProject:         firstNonEmpty(sys.CTSProject, os.Getenv("SAP_CTS_PROJECT")),
+			TransportTarget:    firstNonEmpty(sys.TransportTarget, os.Getenv("SAP_TRANSPORT_TARGET")),
+			Cache:              sys.Cache,
+			CachePath:          sys.CachePath,
+			Expect:             expect,
+			ExpectSource:       expectSource,
 		}, nil
 	}
 
@@ -209,6 +201,13 @@ func resolveSystemParams(cmd *cobra.Command) (*systemParams, error) {
 		return nil, err
 	}
 	envExpect, envExpectSource := cliExpect("")
+	// The transport settings travel with the opt-in: without the allowlist,
+	// SAP_ALLOW_TRANSPORTABLE_EDITS=true would accept any transport in this
+	// mode.
+	restrictions := envRestrictions()
+	restrictions.EnableTransports = envFlag("SAP_ENABLE_TRANSPORTS")
+	restrictions.AllowTransportableEdits = allowTransportableEdits
+	restrictions.TransportChoice = os.Getenv("SAP_TRANSPORT_CHOICE")
 
 	return &systemParams{
 		URL:                url,
@@ -219,24 +218,31 @@ func resolveSystemParams(cmd *cobra.Command) (*systemParams, error) {
 		Language:           getEnvOrDefault("SAP_LANGUAGE", "EN"),
 		Insecure:           os.Getenv("SAP_INSECURE") == "true",
 		TransportAttribute: resolveTransportAttributeFromEnv(),
-		ReadOnly:           strings.EqualFold(os.Getenv("SAP_READ_ONLY"), "true"),
-		AllowedPackages:    splitList(os.Getenv("SAP_ALLOWED_PACKAGES")),
-		// The transport settings travel with the opt-in: without the
-		// allowlist, SAP_ALLOW_TRANSPORTABLE_EDITS=true would accept any
-		// transport in this mode.
-		EnableTransports:        envFlag("SAP_ENABLE_TRANSPORTS"),
-		TransportReadOnly:       envFlag("SAP_TRANSPORT_READ_ONLY"),
-		AllowedTransports:       splitList(os.Getenv("SAP_ALLOWED_TRANSPORTS")),
-		AllowTransportableEdits: allowTransportableEdits,
-		TransportChoice:         os.Getenv("SAP_TRANSPORT_CHOICE"),
-		CTSProject:              os.Getenv("SAP_CTS_PROJECT"),
-		TransportTarget:         os.Getenv("SAP_TRANSPORT_TARGET"),
-		BlockFreeSQL:            envFlag("SAP_BLOCK_FREE_SQL"),
-		Cache:                   cacheEnabled,
-		CachePath:               cachePath,
-		Expect:                  envExpect,
-		ExpectSource:            envExpectSource,
+		Restrictions:       restrictions,
+		CTSProject:         os.Getenv("SAP_CTS_PROJECT"),
+		TransportTarget:    os.Getenv("SAP_TRANSPORT_TARGET"),
+		Cache:              cacheEnabled,
+		CachePath:          cachePath,
+		Expect:             envExpect,
+		ExpectSource:       envExpectSource,
 	}, nil
+}
+
+// envRestrictions are the restrictions the environment declares:
+// SAP_READ_ONLY, SAP_BLOCK_FREE_SQL, SAP_ALLOWED_OPS, SAP_DISALLOWED_OPS,
+// SAP_ALLOWED_PACKAGES, SAP_TRANSPORT_READ_ONLY and SAP_ALLOWED_TRANSPORTS.
+// They add to a named system's (config.MergeRestrictions); the permissions
+// (SAP_ENABLE_TRANSPORTS, SAP_ALLOW_TRANSPORTABLE_EDITS) are not part of them.
+func envRestrictions() config.Restrictions {
+	return config.Restrictions{
+		ReadOnly:          envFlag("SAP_READ_ONLY"),
+		BlockFreeSQL:      envFlag("SAP_BLOCK_FREE_SQL"),
+		AllowedOps:        strings.TrimSpace(os.Getenv("SAP_ALLOWED_OPS")),
+		DisallowedOps:     strings.TrimSpace(os.Getenv("SAP_DISALLOWED_OPS")),
+		AllowedPackages:   splitList(os.Getenv("SAP_ALLOWED_PACKAGES")),
+		TransportReadOnly: envFlag("SAP_TRANSPORT_READ_ONLY"),
+		AllowedTransports: splitList(os.Getenv("SAP_ALLOWED_TRANSPORTS")),
+	}
 }
 
 // resolveAllowTransportableEdits keeps this high-impact opt-in distinct from
@@ -361,44 +367,10 @@ func buildClient(params *systemParams) (*adt.Client, error) {
 		opts = append(opts, pinOpt)
 	}
 
-	// Carry the system's declared safety into the client. Without this a
-	// read_only system is only read-only when the MCP server is talking; every
-	// CLI subcommand wrote happily, which is the opposite of what the setting
-	// says and the opposite of what a careful person would assume.
-	safety := adt.UnrestrictedSafetyConfig()
-	restricted := false
-	if params.ReadOnly {
-		safety.ReadOnly, restricted = true, true
-	}
-	if len(params.AllowedPackages) > 0 {
-		safety.AllowedPackages, restricted = params.AllowedPackages, true
-	}
-	if params.BlockFreeSQL {
-		safety.BlockFreeSQL, restricted = true, true
-	}
-	// Transport safety is opt-in, so enabling it is not a restriction — but it
-	// still has to reach the client, or the transport commands stay blocked no
-	// matter how the system is configured.
-	if params.EnableTransports {
-		safety.EnableTransports = true
-		restricted = true
-	}
-	if params.TransportReadOnly {
-		safety.TransportReadOnly, restricted = true, true
-	}
-	if len(params.AllowedTransports) > 0 {
-		safety.AllowedTransports, restricted = params.AllowedTransports, true
-	}
-	if params.TransportChoice != "" {
-		safety.TransportChoice = params.TransportChoice
-	}
-	if params.AllowTransportableEdits {
-		safety.AllowTransportableEdits = true
-		restricted = true
-	}
-	if restricted {
-		opts = append(opts, adt.WithSafety(safety))
-	}
+	// Carry the system's declared safety into the client, built from the one
+	// restriction structure every entry point uses. Without this a read_only
+	// system is only read-only when the MCP server is talking.
+	opts = append(opts, adt.WithSafety(params.Restrictions.Safety()))
 	if params.CTSProject != "" {
 		opts = append(opts, adt.WithCTSProject(params.CTSProject))
 	}

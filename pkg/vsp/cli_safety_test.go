@@ -11,6 +11,8 @@ import (
 
 	"github.com/spf13/cobra"
 	"github.com/spf13/pflag"
+
+	"github.com/oisee/vibing-steampunk/pkg/config"
 )
 
 // A system declared read_only was writable from every CLI subcommand, because
@@ -20,7 +22,7 @@ import (
 func TestGetClientHonoursDeclaredSafety(t *testing.T) {
 	client, err := getClient(&systemParams{
 		URL: "https://sap.example:44300", User: "TESTER", Password: "secret",
-		Client: "001", Language: "EN", ReadOnly: true,
+		Client: "001", Language: "EN", Restrictions: config.Restrictions{ReadOnly: true},
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -35,7 +37,7 @@ func TestGetClientHonoursDeclaredSafety(t *testing.T) {
 func TestGetClientCarriesAllowedPackages(t *testing.T) {
 	client, err := getClient(&systemParams{
 		URL: "https://sap.example:44300", User: "TESTER", Password: "secret",
-		Client: "001", Language: "EN", AllowedPackages: []string{"Z*"},
+		Client: "001", Language: "EN", Restrictions: config.Restrictions{AllowedPackages: []string{"Z*"}},
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -261,7 +263,7 @@ func jsonStringSlice(values []string) string {
 var envOnlyCLIVars = []string{
 	"SAP_URL", "SAP_USER", "SAP_PASSWORD", "SAP_CLIENT", "SAP_LANGUAGE", "SAP_INSECURE",
 	"SAP_COOKIE_FILE", "SAP_COOKIE_STRING", "SAP_SSO", "SAP_SSO_SYSTEM",
-	"SAP_READ_ONLY", "SAP_ALLOWED_PACKAGES", "SAP_BLOCK_FREE_SQL",
+	"SAP_READ_ONLY", "SAP_ALLOWED_PACKAGES", "SAP_BLOCK_FREE_SQL", "SAP_ALLOWED_OPS", "SAP_DISALLOWED_OPS",
 	"SAP_ALLOW_TRANSPORTABLE_EDITS", "SAP_ALLOWED_TRANSPORTS", "SAP_ENABLE_TRANSPORTS",
 	"SAP_TRANSPORT_READ_ONLY", "SAP_TRANSPORT_CHOICE", "VSP_TRANSPORT_ATTRIBUTE",
 	"VSP_CACHE", "VSP_CACHE_PATH", "VSP_CACHE_TTL", "SAP_TRANSPORT_CMD",

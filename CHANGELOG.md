@@ -8,6 +8,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Breaking changes
 
 - **rfc:** The RFC logon account can no longer be chosen per call. The MCP `rfc` action refuses `params.user`, `params.password` and `params.client`, and `vsp rfc --rfc-user` is refused: either would send the configured password under a name of the caller's choosing. Configure a system (`rfc_user`/`rfc_password`) for another account.
+- **config:** A system entry in `.vsp.json` with a key vsp does not know is refused when the file is loaded, instead of being ignored. `allowed_ops`, `disallowed_ops`, `sysid` and `mode` are now known keys; extension settings belong under `"extensions"`.
+- **safety:** A system's restrictions (`read_only`, `block_free_sql`, `allowed_ops`, `disallowed_ops`, `allowed_packages`, `transport_read_only`, `allowed_transports`) now hold on every entry point: every CLI subcommand, the RFC tunnel (`vsp rfc call|run|adt`, the debuggers), and the MCP server started for a named system (`-s`/`SAP_SYSTEM`), merged with its flags. The `SAP_*` restriction variables add to a named system's. Two different package or transport allowlists (flag and system, or system and environment) refuse the start.
+- **safety:** A raw request that may write (`vsp adt request`, `vsp rfc adt`, the debugger's `adt`) is refused on a system with any restriction, because it names a path, not an object; a raw write to the transport organizer also needs `enable_transports`.
 - **rfc:** MCP RFC calls that repeat the server's own host, sysnr or port share the server's one connection instead of logging on per call, and a failed logon is not retried for 30 seconds.
 
 ## [2.56.0] - 2026-09-05

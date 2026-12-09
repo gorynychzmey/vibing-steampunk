@@ -6,6 +6,7 @@ import (
 
 	"github.com/oisee/vibing-steampunk/internal/lsp"
 	"github.com/oisee/vibing-steampunk/pkg/adt"
+	"github.com/oisee/vibing-steampunk/pkg/config"
 	"github.com/spf13/cobra"
 )
 
@@ -58,6 +59,14 @@ func runLSP(cmd *cobra.Command, args []string) error {
 
 	// Try to resolve SAP config — LSP can work without it (no diagnostics)
 	resolveConfig(cmd.Root())
+	// The named system's restrictions hold here as on every other path.
+	systemsCfg, _, err := config.LoadSystems()
+	if err != nil && cfg.SystemName != "" {
+		return fmt.Errorf("system %q: %w", cfg.SystemName, err)
+	}
+	if err := applySystemRestrictions(cfg, systemsCfg); err != nil {
+		return err
+	}
 
 	var client *adt.Client
 	if cfg.BaseURL != "" {

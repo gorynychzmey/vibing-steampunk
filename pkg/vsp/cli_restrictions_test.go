@@ -1,0 +1,197 @@
+package vsp
+
+import (
+	"fmt"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"strings"
+	"sync"
+	"testing"
+
+	"github.com/oisee/vibing-steampunk/pkg/adt"
+)
+
+// restrictedCLIEnv puts the CLI in an empty directory and HOME with a clean
+// SAP_* environment, starts a fake ADT server that records every request, and
+// writes a .vsp.json whose default system "devsys" points at it with the given
+// extra keys (`"disallowed_ops":"CDUAWL"`, say). The gateway of the system is
+// a fake that only counts dials.
+func restrictedCLIEnv(t *testing.T, extra string) (seen func() []string, dials func() int64) {
+	t.Helper()
+	dir := t.TempDir()
+	t.Chdir(dir)
+	t.Setenv("HOME", dir)
+	for _, name := range envOnlyCLIVars {
+		t.Setenv(name, "")
+	}
+	saved := systemName
+	systemName = ""
+	t.Cleanup(func() { systemName = saved })
+
+	var mu sync.Mutex
+	var requests []string
+	sap := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		requests = append(requests, r.Method+" "+r.URL.Path)
+		mu.Unlock()
+		w.Header().Set("x-csrf-token", "AbCdEfGhIjKlMnOpQrStUv==")
+		w.WriteHeader(http.StatusOK)
+	}))
+	t.Cleanup(sap.Close)
+
+	port, dials := cliFakeGateway(t)
+	if extra != "" {
+		extra = "," + extra
+	}
+	cfg := fmt.Sprintf(`{"default":"devsys","systems":{"devsys":{"url":%q,"client":"001",
+	  "user":"TESTUSER","password":"secret",
+	  "rfc_host":"127.0.0.1","rfc_sysnr":"00","rfc_port":%d,"rfc_user":"TESTUSER","rfc_password":"secret"%s}}}`, sap.URL, port, extra)
+	if err := os.WriteFile(".vsp.json", []byte(cfg), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	return func() []string {
+		mu.Lock()
+		defer mu.Unlock()
+		return append([]string(nil), requests...)
+	}, dials
+}
+
+// writes reports the requests that are not GET or HEAD.
+func writes(requests []string) []string {
+	var out []string
+	for _, r := range requests {
+		if !strings.HasPrefix(r, "GET ") && !strings.HasPrefix(r, "HEAD ") {
+			out = append(out, r)
+		}
+	}
+	return out
+}
+
+// A system's operation lists reach every client the CLI builds from it.
+func TestCLIClientCarriesTheSystemsOperationLists(t *testing.T) {
+	restrictedCLIEnv(t, `"disallowed_ops":"CDUAWL","allowed_ops":"RSQCDUAWLI"`)
+	params, err := resolveSystemParams(adtRequestCmd)
+	if err != nil {
+		t.Fatal(err)
+	}
+	client, err := getClient(params)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := client.Safety()
+	if s.DisallowedOps != "CDUAWL" || s.AllowedOps != "RSQCDUAWLI" {
+		t.Fatalf("operation lists did not reach the client: %+v", s)
+	}
+	if err := s.CheckOperation(adt.OpUpdate, "UpdateSource"); err == nil {
+		t.Error("an update passed the client's safety on a system that disallows it")
+	}
+}
+
+// The raw ADT request names no object, so the object restrictions cannot be
+// applied to it: on a restricted system, anything but a read is refused
+// before it is sent.
+func TestADTRequestRefusesWritesOnARestrictedSystem(t *testing.T) {
+	cases := map[string][]string{
+		"PUT source":  {"PUT", "/sap/bc/adt/programs/programs/zdemo/source/main"},
+		"DELETE":      {"DELETE", "/sap/bc/adt/programs/programs/zdemo"},
+		"POST lock":   {"POST", "/sap/bc/adt/programs/programs/zdemo?_action=LOCK&accessMode=MODIFY"},
+		"POST create": {"post", "/sap/bc/adt/cts/transportrequests"},
+	}
+	for _, restriction := range []string{
+		`"disallowed_ops":"CDUAWL"`,
+		`"disallowed_ops":"D"`,
+		`"allowed_ops":"RSQ"`,
+		`"allowed_packages":["$TMP"]`,
+		`"read_only":true`,
+	} {
+		for name, args := range cases {
+			t.Run(restriction+" "+name, func(t *testing.T) {
+				seen, _ := restrictedCLIEnv(t, restriction)
+				err := adtRequestCmd.RunE(adtRequestCmd, args)
+				if err == nil || !strings.Contains(err.Error(), "refused") && !strings.Contains(err.Error(), "blocked") {
+					t.Fatalf("want a refusal, got %v", err)
+				}
+				if w := writes(seen()); len(w) != 0 {
+					t.Errorf("a refused raw write was sent: %v", w)
+				}
+			})
+		}
+	}
+}
+
+// A read stays allowed on a restricted system, and a system with no
+// restrictions keeps its raw writes.
+func TestADTRequestReadsAndUnrestrictedWrites(t *testing.T) {
+	seen, _ := restrictedCLIEnv(t, `"disallowed_ops":"CDUAWL","allowed_packages":["$TMP"]`)
+	if err := adtRequestCmd.RunE(adtRequestCmd, []string{"GET", "/sap/bc/adt/discovery"}); err != nil {
+		t.Fatalf("a read was refused: %v", err)
+	}
+	if got := seen(); len(got) == 0 {
+		t.Error("the read never reached the system")
+	}
+
+	seen, _ = restrictedCLIEnv(t, "")
+	if err := adtRequestCmd.RunE(adtRequestCmd, []string{"PUT", "/sap/bc/adt/programs/programs/zdemo/source/main"}); err != nil {
+		t.Fatalf("a raw write on an unrestricted system was refused: %v", err)
+	}
+	if w := writes(seen()); len(w) == 0 {
+		t.Error("the raw write never reached the unrestricted system")
+	}
+}
+
+// The RFC tunnel applies the system's whole restriction set, not only
+// read_only: the operation lists refuse calls, reports and tunnelled writes,
+// and the package and transport restrictions refuse tunnelled writes, which
+// name no object to check.
+func TestRFCCLIAppliesTheWholeRestrictionSet(t *testing.T) {
+	for _, restriction := range []string{`"disallowed_ops":"CDUAWL"`, `"disallowed_ops":"W"`, `"allowed_ops":"RSQ"`} {
+		for name, c := range rfcWriteCommands() {
+			t.Run(restriction+" "+name, func(t *testing.T) {
+				_, dials := restrictedCLIEnv(t, restriction)
+				assertRefusedBeforeGateway(t, c, dials)
+			})
+		}
+	}
+	for _, restriction := range []string{`"allowed_packages":["$TMP"]`, `"enable_transports":true,"allowed_transports":["TR*"]`, `"transport_read_only":true`} {
+		for _, args := range [][]string{{"POST", "/sap/bc/adt/cts/transportrequests"}, {"PUT", "/sap/bc/adt/programs/programs/zdemo/source/main"}} {
+			t.Run(restriction+" adt "+args[0], func(t *testing.T) {
+				_, dials := restrictedCLIEnv(t, restriction)
+				err := rfcADTCmd.RunE(rfcADTCmd, args)
+				if err == nil || !strings.Contains(err.Error(), "refused") && !strings.Contains(err.Error(), "blocked") {
+					t.Fatalf("want a refusal, got %v", err)
+				}
+				if n := dials(); n != 0 {
+					t.Errorf("a refused tunnelled write dialled the gateway %d time(s)", n)
+				}
+			})
+		}
+	}
+}
+
+// The environment's restrictions add to a named system's: SAP_DISALLOWED_OPS
+// holds even when the system's entry does not mention it.
+func TestCLIEnvironmentRestrictionsAddToTheSystems(t *testing.T) {
+	seen, dials := restrictedCLIEnv(t, "")
+	t.Setenv("SAP_DISALLOWED_OPS", "UDW")
+	if err := adtRequestCmd.RunE(adtRequestCmd, []string{"PUT", "/sap/bc/adt/programs/programs/zdemo/source/main"}); err == nil {
+		t.Error("SAP_DISALLOWED_OPS did not refuse a raw write")
+	}
+	if w := writes(seen()); len(w) != 0 {
+		t.Errorf("a refused raw write was sent: %v", w)
+	}
+	assertRefusedBeforeGateway(t, rfcWriteCommands()["call"], dials)
+}
+
+// A modelled write from the command line (description) is refused by the
+// system's operation list before anything is written.
+func TestDescriptionRefusedByTheSystemsOperationList(t *testing.T) {
+	seen, _ := restrictedCLIEnv(t, `"disallowed_ops":"CDUAWL"`)
+	err := descriptionCmd.RunE(descriptionCmd, []string{"PROG", "ZDEMO", "new text"})
+	if err == nil || !strings.Contains(err.Error(), "blocked by safety configuration") {
+		t.Fatalf("want a safety refusal, got %v", err)
+	}
+	if w := writes(seen()); len(w) != 0 {
+		t.Errorf("a refused description change was sent: %v", w)
+	}
+}

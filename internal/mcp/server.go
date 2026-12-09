@@ -22,6 +22,7 @@ import (
 	"github.com/mark3labs/mcp-go/server"
 	openrfc "github.com/oisee/open-rfc-go/rfc"
 	"github.com/oisee/vibing-steampunk/pkg/adt"
+	"github.com/oisee/vibing-steampunk/pkg/config"
 	"github.com/oisee/vibing-steampunk/pkg/mcpext"
 )
 
@@ -234,39 +235,9 @@ func NewServer(cfg *Config) *Server {
 		opts = append(opts, adt.WithTransportCmd(cfg.TransportCmd))
 	}
 
-	// Configure safety settings
-	safety := adt.UnrestrictedSafetyConfig() // Default: unrestricted for backwards compatibility
-	if cfg.ReadOnly {
-		safety.ReadOnly = true
-	}
-	if cfg.BlockFreeSQL {
-		safety.BlockFreeSQL = true
-	}
-	if cfg.AllowedOps != "" {
-		safety.AllowedOps = cfg.AllowedOps
-	}
-	if cfg.DisallowedOps != "" {
-		safety.DisallowedOps = cfg.DisallowedOps
-	}
-	if len(cfg.AllowedPackages) > 0 {
-		safety.AllowedPackages = cfg.AllowedPackages
-	}
-	if cfg.EnableTransports {
-		safety.EnableTransports = true
-	}
-	if cfg.TransportReadOnly {
-		safety.TransportReadOnly = true
-	}
-	if len(cfg.AllowedTransports) > 0 {
-		safety.AllowedTransports = cfg.AllowedTransports
-	}
-	if cfg.AllowTransportableEdits {
-		safety.AllowTransportableEdits = true
-	}
-	if cfg.TransportChoice != "" {
-		safety.TransportChoice = cfg.TransportChoice
-	}
-	opts = append(opts, adt.WithSafety(safety))
+	// Safety settings, built from the one restriction structure every entry
+	// point uses (unrestricted when nothing is set).
+	opts = append(opts, adt.WithSafety(cfg.Restrictions().Safety()))
 	if cfg.CTSProject != "" {
 		opts = append(opts, adt.WithCTSProject(cfg.CTSProject))
 	}
@@ -580,3 +551,34 @@ func (s *Server) requireActiveAMDPSession() *mcp.CallToolResult {
 // - tools_groups.go: toolGroups() - group definitions for --disabled-groups
 // - tools_focused.go: focusedToolSet() - focused mode whitelist
 // - tools_aliases.go: registerToolAliases() - short alias names
+
+// Restrictions are the server's safety settings as the one restriction
+// structure the CLI and the systems file use.
+func (c *Config) Restrictions() config.Restrictions {
+	return config.Restrictions{
+		ReadOnly:                c.ReadOnly,
+		BlockFreeSQL:            c.BlockFreeSQL,
+		AllowedOps:              c.AllowedOps,
+		DisallowedOps:           c.DisallowedOps,
+		AllowedPackages:         c.AllowedPackages,
+		EnableTransports:        c.EnableTransports,
+		TransportReadOnly:       c.TransportReadOnly,
+		AllowedTransports:       c.AllowedTransports,
+		AllowTransportableEdits: c.AllowTransportableEdits,
+		TransportChoice:         c.TransportChoice,
+	}
+}
+
+// SetRestrictions writes a restriction set back into the server's settings.
+func (c *Config) SetRestrictions(r config.Restrictions) {
+	c.ReadOnly = r.ReadOnly
+	c.BlockFreeSQL = r.BlockFreeSQL
+	c.AllowedOps = r.AllowedOps
+	c.DisallowedOps = r.DisallowedOps
+	c.AllowedPackages = r.AllowedPackages
+	c.EnableTransports = r.EnableTransports
+	c.TransportReadOnly = r.TransportReadOnly
+	c.AllowedTransports = r.AllowedTransports
+	c.AllowTransportableEdits = r.AllowTransportableEdits
+	c.TransportChoice = r.TransportChoice
+}

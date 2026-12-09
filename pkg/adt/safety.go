@@ -2,6 +2,7 @@ package adt
 
 import (
 	"fmt"
+	"net/url"
 	"strings"
 )
 
@@ -400,4 +401,61 @@ func (s *SafetyConfig) String() string {
 	}
 
 	return strings.Join(parts, ", ")
+}
+
+// rawWriteOps are the operation types a raw request that writes may amount
+// to: a PUT may update source, a POST may lock, create, activate or run
+// anything, a DELETE deletes.
+var rawWriteOps = []OperationType{OpCreate, OpUpdate, OpDelete, OpActivate, OpLock, OpWorkflow}
+
+// CheckRawWrite decides whether a raw request (one sent by method and path,
+// such as `vsp adt request` or a request through the RFC tunnel) may be sent.
+// GET, HEAD and OPTIONS only read and always may. Anything else names a path,
+// not an object: the package and transport allowlists and the per-operation
+// lists have nothing to match, so such a request is allowed only where none
+// of them restrict anything it could do.
+func (s *SafetyConfig) CheckRawWrite(method, path string) error {
+	m := strings.ToUpper(strings.TrimSpace(method))
+	switch m {
+	case "GET", "HEAD", "OPTIONS":
+		return nil
+	}
+	const why = "a raw request names a path, not an object, so it is sent only where no restriction could apply to it"
+	name := "raw " + m + " " + path
+	for _, op := range rawWriteOps {
+		if err := s.CheckOperation(op, name); err != nil {
+			return fmt.Errorf("%w; %s", err, why)
+		}
+	}
+	if len(s.AllowedPackages) > 0 {
+		return fmt.Errorf("operation '%s' is blocked by safety configuration: allowed packages are set; %s", name, why)
+	}
+	// Any write may name a request (corrNr), so a transport restriction
+	// applies to all of them; the transport organizer itself also needs the
+	// transport opt-in.
+	if s.TransportReadOnly || len(s.AllowedTransports) > 0 {
+		return fmt.Errorf("operation '%s' is blocked by safety configuration: transports are restricted; %s", name, why)
+	}
+	if rawTransportPath(path) {
+		if err := s.CheckOperation(OpTransport, name); err != nil {
+			return fmt.Errorf("%w; %s", err, why)
+		}
+	}
+	return nil
+}
+
+// rawTransportPath says whether a raw request's path may reach the transport
+// organizer. It errs on the side of yes: the path is unescaped until it stops
+// changing, and anything that mentions cts or transport counts.
+func rawTransportPath(path string) bool {
+	p := path
+	for i := 0; i < 4; i++ {
+		u, err := url.PathUnescape(p)
+		if err != nil || u == p {
+			break
+		}
+		p = u
+	}
+	p = strings.ToLower(p)
+	return strings.Contains(p, "cts") || strings.Contains(p, "transport")
 }
